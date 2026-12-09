@@ -1,0 +1,20 @@
+---
+- name: DoD banner for local and remote logins (UBTU-24-200640)
+  ansible.builtin.copy:
+    src: dod_banner.txt
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/issue
+    - /etc/issue.net
+
+- name: Require banner acknowledgement on SSH login (UBTU-24-200680)
+  ansible.builtin.template:
+    src: ssh_confirm.sh.j2
+    dest: /etc/profile.d/ssh_confirm.sh
+    owner: root
+    group: root
+    mode: "0644"
+  when: stig_ssh_confirm_banner | bool

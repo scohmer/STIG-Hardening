@@ -1,0 +1,15 @@
+---
+stig_verify_profile: xccdf_org.ssgproject.content_profile_stig
+# First one that exists on the host is used. GUESS: Rocky's scap-security-guide
+# build may name it rl9; upstream/RHEL names it rhel9.
+stig_verify_datastream_candidates:
+  - /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
+  - /usr/share/xml/scap/ssg/content/ssg-rocky9-ds.xml
+  - /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+stig_verify_remote_dir: /var/log/stig-scans
+stig_verify_fetch_dir: "{{ playbook_dir }}/reports"
+# Optional: also scan with DISA's own SCAP benchmark (U_RHEL_9_V2Rx_STIG_SCAP_1-3_Benchmark.xml)
+# placed on the control node. Leave empty to skip. On Rocky its CPE checks may mark
+# everything "notapplicable"; the SSG scan above is the one to trust for Rocky.
+stig_verify_disa_benchmark: ""
+stig_verify_disa_profile: xccdf_mil.disa.stig_profile_MAC-1_Classified

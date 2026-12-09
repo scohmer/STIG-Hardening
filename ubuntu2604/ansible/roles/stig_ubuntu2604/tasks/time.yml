@@ -1,0 +1,40 @@
+---
+- name: chrony drop-in directory
+  ansible.builtin.file:
+    path: /etc/chrony/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: chrony STIG sources (UBTU-24-600160/600180)
+  ansible.builtin.copy:
+    dest: /etc/chrony/conf.d/00-stig.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      {% for s in stig_ntp_servers %}
+      server {{ s }} iburst maxpoll {{ stig_chrony_maxpoll }}
+      {% endfor %}
+      makestep 1 -1
+  notify: restart chrony
+
+- name: Stop chrony using Ubuntu's internet pools (unreachable when disconnected)
+  ansible.builtin.replace:
+    path: /etc/chrony/chrony.conf
+    regexp: '^(\s*(pool|server|sourcedir /etc/chrony/sources\.d)\b.*)$'
+    replace: '# disabled by stig_ubuntu2604: \1'
+  notify: restart chrony
+
+- name: Enable chrony
+  ansible.builtin.systemd_service:
+    name: chrony
+    enabled: true
+    state: started
+
+- name: Keep the RTC in UTC (UBTU-24-901220)
+  ansible.builtin.command: timedatectl set-local-rtc 0
+  changed_when: false
+  failed_when: false

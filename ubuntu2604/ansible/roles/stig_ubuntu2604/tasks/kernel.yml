@@ -1,0 +1,136 @@
+---
+# 26.04: systemd-sysctl no longer reads /etc/sysctl.conf, so settings must
+# live in /etc/sysctl.d to survive a reboot.
+- name: sysctl settings (UBTU-24-600140, 600190, 700310)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-stig.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      kernel.dmesg_restrict = 1
+      net.ipv4.tcp_syncookies = 1
+      kernel.randomize_va_space = 2
+  notify: sysctl reload
+
+- name: Find conflicting sysctl values elsewhere
+  ansible.builtin.shell: >-
+    grep -rsHE '^\s*(kernel\.dmesg_restrict\s*=\s*0|net\.ipv4\.tcp_syncookies\s*=\s*0|kernel\.randomize_va_space\s*=\s*[01])'
+    /etc/sysctl.d /run/sysctl.d /usr/local/lib/sysctl.d /usr/lib/sysctl.d /lib/sysctl.d /etc/sysctl.conf || true
+  register: stig_sysctl_conflicts
+  changed_when: false
+
+- name: Record conflicting sysctl files
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['sysctl conflict: ' ~ item] }}"
+  loop: "{{ stig_sysctl_conflicts.stdout_lines }}"
+
+- name: Disable usb-storage (UBTU-24-300039)
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/stig-usb-storage.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      install usb-storage /bin/false
+      blacklist usb-storage
+  when: stig_disable_usb_storage | bool
+
+- name: Mask ctrl-alt-del (UBTU-24-300026)
+  ansible.builtin.systemd_service:
+    name: ctrl-alt-del.target
+    masked: true
+
+- name: Ignore ctrl-alt-del bursts
+  ansible.builtin.copy:
+    dest: /etc/systemd/system.conf.d/99-stig-ctrlaltdel.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Manager]
+      CtrlAltDelBurstAction=none
+
+- name: Disable kdump (UBTU-24-600070)
+  ansible.builtin.systemd_service:
+    name: kdump-tools
+    enabled: false
+    state: stopped
+  failed_when: false
+  when: stig_disable_kdump | bool
+
+- name: Block wireless radios (UBTU-24-600230)
+  ansible.builtin.shell: |
+    if command -v rfkill >/dev/null && rfkill list wlan 2>/dev/null | grep -q 'Soft blocked: no'; then
+      rfkill block wlan && echo changed
+    fi
+  register: stig_rfkill
+  changed_when: "'changed' in stig_rfkill.stdout"
+  when: stig_disable_wireless | bool
+
+- name: Kernel command line audit settings (UBTU-24-102010)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/99-stig.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX audit=1 audit_backlog_limit={{ stig_audit_backlog_limit }}"
+  notify: update-grub
+
+# --- GRUB password (UBTU-24-102000) -----------------------------------------
+- name: GRUB superuser and password
+  ansible.builtin.copy:
+    dest: /etc/grub.d/01_stig_password
+    owner: root
+    group: root
+    mode: "0700"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (stig_ubuntu2604)
+      cat <<'GRUBEOF'
+      set superusers="{{ stig_grub_superuser }}"
+      password_pbkdf2 {{ stig_grub_superuser }} {{ stig_grub_password_pbkdf2 }}
+      GRUBEOF
+  when: stig_grub_password_pbkdf2 | length > 0
+  notify: update-grub
+  no_log: true
+
+- name: Let normal boot entries start without the GRUB password
+  ansible.builtin.replace:
+    path: /etc/grub.d/10_linux
+    regexp: '^CLASS="--class gnu-linux --class gnu --class os"$'
+    replace: 'CLASS="--class gnu-linux --class gnu --class os --unrestricted"'
+  when: stig_grub_password_pbkdf2 | length > 0
+  notify: update-grub
+
+- name: Record missing GRUB password
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-102000 (CAT I) GRUB password not set: provide stig_grub_password_pbkdf2'] }}"
+  when: stig_grub_password_pbkdf2 | length == 0
+
+- name: GRUB config file permissions
+  ansible.builtin.file:
+    path: /boot/grub/grub.cfg
+    owner: root
+    group: root
+    mode: "0400"
+  failed_when: false
+
+# --- NX (UBTU-24-700300) ----------------------------------------------------
+- name: Check NX is active
+  ansible.builtin.command: grep -qw nx /proc/cpuinfo
+  register: stig_nx
+  changed_when: false
+  failed_when: false
+
+- name: Record missing NX
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-700300 NX not reported by CPU; enable XD/NX in firmware'] }}"
+  when: stig_nx.rc != 0
+
+- name: Flush handlers so GRUB/sysctl changes apply now
+  ansible.builtin.meta: flush_handlers

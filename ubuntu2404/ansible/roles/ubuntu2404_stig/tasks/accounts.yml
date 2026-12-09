@@ -1,0 +1,182 @@
+---
+# ---------------------------------------------------------------- login.defs
+- name: UBTU-24-300030 400220 400300 400310 400400 | login.defs settings
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^\s*#?\s*{{ item.key }}\s'
+    line: "{{ item.key }}\t{{ item.value }}"
+    state: present
+  loop: "{{ u24stig_login_defs | dict2items }}"
+  vars:
+    u24stig_login_defs:
+      UMASK: "{{ u24stig_umask }}"                       # UBTU-24-300030
+      PASS_MIN_DAYS: "{{ u24stig_pass_min_days }}"       # UBTU-24-400300
+      PASS_MAX_DAYS: "{{ u24stig_pass_max_days }}"       # UBTU-24-400310
+      ENCRYPT_METHOD: SHA512                             # UBTU-24-400400
+      SHA_CRYPT_MIN_ROUNDS: "{{ u24stig_sha_crypt_rounds }}"  # UBTU-24-400220
+      SHA_CRYPT_MAX_ROUNDS: "{{ u24stig_sha_crypt_rounds }}"
+
+- name: UBTU-24-400300 400310 | List local users with UID >= 1000
+  ansible.builtin.getent:
+    database: passwd
+  when: u24stig_apply_aging_to_existing_users | bool
+
+- name: UBTU-24-400300 400310 | Apply password aging to existing local users
+  ansible.builtin.command: "chage -m {{ u24stig_pass_min_days }} -M {{ u24stig_pass_max_days }} {{ item.key }}"
+  loop: "{{ ansible_facts.getent_passwd | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - u24stig_apply_aging_to_existing_users | bool
+    - (item.value[1] | int) >= 1000
+    - (item.value[1] | int) < 60000
+  changed_when: true
+
+- name: UBTU-24-200260 | Disable accounts 35 days after password expiry
+  ansible.builtin.lineinfile:
+    path: /etc/default/useradd
+    regexp: '^\s*#?\s*INACTIVE='
+    line: "INACTIVE={{ u24stig_inactive_days }}"
+
+# ---------------------------------------------------------------- pwquality
+- name: UBTU-24-300014 400260-400330 | Password complexity in pwquality.conf
+  ansible.builtin.lineinfile:
+    path: /etc/security/pwquality.conf
+    regexp: '^\s*#?\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+  loop: "{{ u24stig_pwquality | dict2items }}"
+
+# ---------------------------------------------------------------- faillock
+- name: UBTU-24-200610 | faillock.conf
+  ansible.builtin.lineinfile:
+    path: /etc/security/faillock.conf
+    regexp: '^\s*#?\s*{{ item.key }}(\s|=|$)'
+    line: "{{ item.line }}"
+  loop:
+    - { key: audit, line: audit }
+    - { key: silent, line: silent }
+    - { key: deny, line: "deny = {{ u24stig_faillock_deny }}" }
+    - { key: fail_interval, line: "fail_interval = {{ u24stig_faillock_fail_interval }}" }
+    - { key: unlock_time, line: "unlock_time = {{ u24stig_faillock_unlock_time }}" }
+
+- name: UBTU-24-200610 | Install pam-auth-update profiles for faillock
+  ansible.builtin.copy:
+    src: "pam-{{ item }}"
+    dest: "/usr/share/pam-configs/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [faillock, faillock_notify]
+  register: u24stig_pam_profiles
+
+- name: UBTU-24-200610 300016 | Enable PAM profiles (unix, pwquality, faillock)  # noqa: no-handler (must run before the edits below)
+  ansible.builtin.command: pam-auth-update --enable unix pwquality faillock faillock_notify --package
+  when: u24stig_pam_profiles is changed
+  changed_when: true
+
+# Edits below run after pam-auth-update so they are not lost. If someone runs
+# pam-auth-update --force later, re-run this role (tag: accounts).
+- name: UBTU-24-300017 | Delay of 4 seconds after a failed logon
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/common-auth
+    regexp: '^auth\s+required\s+pam_faildelay\.so'
+    line: "auth\trequired\t\t\tpam_faildelay.so\tdelay={{ u24stig_faildelay_usec }}"
+    insertbefore: '^# here are the per-package modules'
+
+- name: UBTU-24-300028 | Remove nullok from PAM
+  ansible.builtin.replace:
+    path: "/etc/pam.d/{{ item }}"
+    regexp: '\s+nullok(_secure)?\b'
+    replace: ''
+  loop: [common-auth, common-password]
+
+- name: UBTU-24-300016 | pam_pwquality retry=3
+  ansible.builtin.replace:
+    path: /etc/pam.d/common-password
+    regexp: '^(password\s+(?:\[[^\]]*\]|\S+)\s+pam_pwquality\.so)(?!.*\bretry=3\b).*$'
+    replace: '\1 retry=3'
+
+- name: UBTU-24-400220 400400 | pam_unix uses SHA512 with 100000 rounds instead of yescrypt
+  ansible.builtin.replace:
+    path: /etc/pam.d/common-password
+    regexp: '^(password\s+(?:\[[^\]]*\]|\S+)\s+pam_unix\.so.*?)\s+(yescrypt|sha512)(\s+rounds=\d+)?(.*)$'
+    replace: '\1 sha512 rounds={{ u24stig_sha_crypt_rounds }}\4'
+
+# ---------------------------------------------------------------- sessions
+- name: UBTU-24-200000 | Limit concurrent sessions
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/99-stig-maxlogins.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-200000.
+      *    hard    maxlogins    {{ u24stig_maxlogins }}
+
+- name: UBTU-24-200060 | Shell idle timeout
+  ansible.builtin.copy:
+    dest: /etc/profile.d/99-stig-tmout.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-200060.
+      TMOUT={{ u24stig_tmout }}
+      readonly TMOUT
+      export TMOUT
+
+# ---------------------------------------------------------------- root / sudo
+- name: UBTU-24-400110 | Lock the root password
+  ansible.builtin.user:
+    name: root
+    password_lock: true
+  when: u24stig_lock_root | bool
+
+- name: UBTU-24-300020 300021 | Find sudoers files with NOPASSWD or !authenticate
+  ansible.builtin.find:
+    paths: [/etc/sudoers.d]
+    contains: '.*(NOPASSWD|!authenticate).*'
+  register: u24stig_sudoers_bad
+
+- name: UBTU-24-300020 300021 | Remove NOPASSWD and !authenticate from sudoers.d
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '(NOPASSWD:\s*|!authenticate,?\s*)'
+    replace: ''
+    validate: /usr/sbin/visudo -cf %s
+  loop: "{{ u24stig_sudoers_bad.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: UBTU-24-300020 300021 300019 | Clean /etc/sudoers
+  ansible.builtin.replace:
+    path: /etc/sudoers
+    regexp: "{{ item.regexp }}"
+    replace: "{{ item.replace }}"
+    validate: /usr/sbin/visudo -cf %s
+  loop:
+    - { regexp: '(NOPASSWD:\s*|!authenticate,?\s*)', replace: '' }
+    - { regexp: '^(ALL\s+ALL=\(ALL(:ALL)?\)\s+ALL)', replace: '# \1  # disabled by STIG UBTU-24-300019' }
+
+# ---------------------------------------------------------------- checks
+- name: UBTU-24-300027 | Find accounts with blank passwords
+  ansible.builtin.command: "awk -F: '$2 == \"\" {print $1}' /etc/shadow"
+  register: u24stig_blankpw
+  changed_when: false
+
+- name: UBTU-24-300027 | Lock accounts that have blank passwords
+  ansible.builtin.command: "passwd -l {{ item }}"
+  loop: "{{ u24stig_blankpw.stdout_lines }}"
+  changed_when: true
+
+- name: UBTU-24-400000 | Find duplicate UIDs
+  ansible.builtin.shell: "set -o pipefail && cut -d: -f3 /etc/passwd | sort | uniq -d"
+  args:
+    executable: /bin/bash
+  register: u24stig_dupuid
+  changed_when: false
+
+- name: UBTU-24-400000 | Fail on duplicate UIDs
+  ansible.builtin.assert:
+    that: u24stig_dupuid.stdout | length == 0
+    fail_msg: "Duplicate UIDs found: {{ u24stig_dupuid.stdout_lines }}. Fix by hand (UBTU-24-400000)."

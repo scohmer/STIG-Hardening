@@ -1,0 +1,141 @@
+---
+- name: Write deb822 sources for the local mirror
+  ansible.builtin.template:
+    src: ubuntu.sources.j2
+    dest: /etc/apt/sources.list.d/ubuntu.sources
+    owner: root
+    group: root
+    mode: "0644"
+  when: stig_apt_manage_sources | bool
+  notify: apt update
+
+- name: APT hardening (UBTU-24-300001, UBTU-24-700320)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99-stig
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (stig_ubuntu2604)
+      APT::Get::AllowUnauthenticated "false";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+
+- name: Find stray AllowUnauthenticated "true" settings
+  ansible.builtin.command: grep -rlE 'AllowUnauthenticated\s+"?(true|1)' /etc/apt/apt.conf.d/
+  register: stig_apt_unauth
+  changed_when: false
+  failed_when: false
+
+- name: Neutralise stray AllowUnauthenticated settings
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: 'AllowUnauthenticated\s+"?(true|1)"?'
+    replace: 'AllowUnauthenticated "false"'
+  loop: "{{ stig_apt_unauth.stdout_lines }}"
+
+- name: Flush handlers so a new sources file is read
+  ansible.builtin.meta: flush_handlers
+
+# --- install from mirror -----------------------------------------------------
+- name: Refresh apt cache from the local mirror
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: stig_pkg_source == 'mirror'
+  register: stig_apt_update
+  failed_when: false
+
+- name: Check which required packages the mirror offers
+  ansible.builtin.command: apt-cache show --no-all-versions {{ item }}
+  loop: "{{ stig_packages_present }}"
+  register: stig_pkg_avail
+  changed_when: false
+  failed_when: false
+  when: stig_pkg_source == 'mirror'
+
+- name: Install required packages from the mirror
+  ansible.builtin.apt:
+    name: "{{ stig_pkg_avail.results | selectattr('rc', 'defined') | selectattr('rc', 'eq', 0) | map(attribute='item') | list }}"
+    state: present
+    install_recommends: false
+  when: stig_pkg_source == 'mirror'
+
+- name: Record packages the mirror does not carry
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['Package not available from mirror: ' ~ item.item] }}"
+  loop: "{{ stig_pkg_avail.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('') }}"
+  when:
+    - stig_pkg_source == 'mirror'
+    - item.rc is defined and item.rc != 0
+
+# --- install from offline bundle --------------------------------------------
+- name: Copy offline .deb bundle to the target
+  ansible.builtin.copy:
+    src: "{{ stig_bundle_local_dir }}/"
+    dest: "{{ stig_bundle_remote_dir }}/"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  when: stig_pkg_source == 'bundle'
+
+- name: Install every package in the bundle from local files
+  ansible.builtin.shell: |
+    set -o pipefail
+    cd {{ stig_bundle_remote_dir }}
+    before=$(dpkg-query -W -f='${Package} ${Version}\n' | sha256sum)
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      -o Dpkg::Options::=--force-confold ./*.deb
+    after=$(dpkg-query -W -f='${Package} ${Version}\n' | sha256sum)
+    [ "$before" = "$after" ] && echo UNCHANGED || echo CHANGED
+  args:
+    executable: /bin/bash
+  register: stig_bundle_install
+  changed_when: "'CHANGED' in stig_bundle_install.stdout_lines[-1:]"
+  when: stig_pkg_source == 'bundle'
+
+# --- removals ---------------------------------------------------------------
+- name: Remove prohibited packages (UBTU-24-100010..100050, 600070)
+  ansible.builtin.apt:
+    name: "{{ stig_packages_absent }}"
+    state: absent
+    purge: true
+
+# --- coreutils provider (26.04 only) ----------------------------------------
+- name: Check for build-essential (pins uutils coreutils)
+  ansible.builtin.command: dpkg-query -W -f='${Status}' build-essential
+  register: stig_build_essential
+  changed_when: false
+  failed_when: false
+
+- name: Check current coreutils provider
+  ansible.builtin.command: dpkg-query -W -f='${Status}' coreutils-from-gnu
+  register: stig_gnu_coreutils_state
+  changed_when: false
+  failed_when: false
+
+# coreutils-from-uutils is Protected, so apt needs --allow-remove-essential
+# to swap providers. Tested on 26.04.1: /usr/bin/ls -> gnuls afterwards.
+- name: Switch to GNU coreutils
+  ansible.builtin.command: >-  # noqa: command-instead-of-module  apt module cannot remove a Protected package in the same transaction
+    apt-get install -y --allow-remove-essential --no-install-recommends
+    coreutils-from-gnu coreutils-from-uutils-
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when:
+    - stig_coreutils_provider == 'gnu'
+    - "'install ok installed' not in stig_build_essential.stdout"
+    - "'install ok installed' not in stig_gnu_coreutils_state.stdout"
+  register: stig_gnu_coreutils
+  failed_when: false
+  changed_when: stig_gnu_coreutils.rc == 0
+
+- name: Note when GNU coreutils could not be installed
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['coreutils: still on uutils (build-essential installed or coreutils-from-gnu unavailable)'] }}"
+  when:
+    - stig_coreutils_provider == 'gnu'
+    - ('install ok installed' in stig_build_essential.stdout) or ((stig_gnu_coreutils.rc | default(0)) != 0)

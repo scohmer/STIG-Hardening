@@ -1,0 +1,72 @@
+---
+# Only runs when GDM is installed (server images skip this file).
+- name: GUI | Detect GDM
+  ansible.builtin.set_fact:
+    u24stig_has_gdm: "{{ 'gdm3' in ansible_facts.packages }}"
+
+- name: GUI | dconf directories
+  ansible.builtin.file:
+    path: /etc/dconf/db/local.d/locks
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: u24stig_has_gdm | bool
+
+- name: UBTU-24-200020 200040-200043 200650 200660 300025 | dconf STIG settings
+  ansible.builtin.copy:
+    dest: /etc/dconf/db/local.d/00-stig
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig).
+      [org/gnome/login-screen]
+      banner-message-enable=true
+      banner-message-text='{{ u24stig_banner_text | replace("\n", "\\n") | replace("'", "\\'") }}'
+      [org/gnome/desktop/screensaver]
+      lock-enabled=true
+      lock-delay=uint32 0
+      picture-uri=''
+      [org/gnome/desktop/session]
+      idle-delay=uint32 600
+      [org/gnome/settings-daemon/plugins/media-keys]
+      logout=['']
+      [org/gnome/desktop/media-handling]
+      automount=false
+      automount-open=false
+      autorun-never=true
+      [org/gnome/settings-daemon/peripherals/smartcard]
+      removal-action='lock-screen'
+  when: u24stig_has_gdm | bool
+  notify: Update dconf
+
+- name: UBTU-24-200040 200041 200042 200020 | Lock dconf settings against user override
+  ansible.builtin.copy:
+    dest: /etc/dconf/db/local.d/locks/00-stig
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      /org/gnome/desktop/screensaver/lock-enabled
+      /org/gnome/desktop/screensaver/lock-delay
+      /org/gnome/desktop/session/idle-delay
+      /org/gnome/desktop/media-handling/automount
+      /org/gnome/desktop/media-handling/automount-open
+      /org/gnome/desktop/media-handling/autorun-never
+      /org/gnome/settings-daemon/peripherals/smartcard/removal-action
+      /org/gnome/settings-daemon/plugins/media-keys/logout
+  when: u24stig_has_gdm | bool
+  notify: Update dconf
+
+- name: GUI | dconf user profile
+  ansible.builtin.copy:
+    dest: /etc/dconf/profile/user
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      user-db:user
+      system-db:local
+  when: u24stig_has_gdm | bool
+  notify: Update dconf

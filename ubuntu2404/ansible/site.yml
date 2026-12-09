@@ -1,0 +1,11 @@
+---
+# Apply the DISA Ubuntu 24.04 LTS STIG to every host in the stig_ubuntu2404 group.
+#   ansible-playbook site.yml -K                 # all sections
+#   ansible-playbook site.yml -K --tags ssh,audit
+#   ansible-playbook site.yml -K --check --diff  # dry run (some tasks report only)
+- name: Harden Ubuntu 24.04 to DISA STIG
+  hosts: stig_ubuntu2404
+  become: true
+  gather_facts: true
+  roles:
+    - role: ubuntu2404_stig

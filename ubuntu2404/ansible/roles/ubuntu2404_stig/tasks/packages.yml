@@ -1,0 +1,58 @@
+---
+- name: Offline bundle | Copy signed APT bundle to target
+  ansible.builtin.copy:
+    src: "{{ u24stig_apt_bundle_src }}/"
+    dest: "{{ u24stig_apt_bundle_dest }}/"
+    owner: root
+    group: root
+    mode: u=rwX,go=rX
+  when: u24stig_apt_bundle_src | length > 0
+
+- name: Offline bundle | Install bundle signing key
+  ansible.builtin.copy:
+    src: "{{ u24stig_apt_bundle_dest }}/stig-bundle.gpg"
+    dest: /etc/apt/keyrings/stig-bundle.gpg
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: u24stig_apt_bundle_src | length > 0
+
+- name: Offline bundle | Add bundle as a signed APT source (UBTU-24-300001 compliant, no trusted=yes)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/stig-bundle.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: file:{{ u24stig_apt_bundle_dest }}
+      Suites: ./
+      Signed-By: /etc/apt/keyrings/stig-bundle.gpg
+  when: u24stig_apt_bundle_src | length > 0
+
+- name: UBTU-24-100010 100020 100030 100040 100050 | Remove prohibited packages
+  ansible.builtin.apt:
+    name: "{{ u24stig_packages_absent }}"
+    state: absent
+    purge: true
+
+- name: UBTU-24-100100 100300 100400 100500 100600 100700 100800 100910 | Install required packages
+  ansible.builtin.apt:
+    name: "{{ u24stig_packages_required + (['openscap-scanner'] if u24stig_install_openscap | bool else []) }}"
+    state: present
+    update_cache: true
+
+- name: Refresh package facts after install
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: UBTU-24-100510 100800 100810 | Enable AppArmor, SSH and auditd services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - apparmor
+    - ssh
+    - auditd

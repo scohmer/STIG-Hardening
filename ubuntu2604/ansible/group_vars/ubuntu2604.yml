@@ -1,0 +1,19 @@
+---
+# Site settings. Everything here overrides roles/stig_ubuntu2604/defaults/main.yml.
+# Put secrets (GRUB hash) in group_vars/ubuntu2604.vault.yml with ansible-vault.
+
+stig_pkg_source: mirror                 # or "bundle" with ../offline/debs
+stig_apt_manage_sources: false
+stig_apt_mirror_uri: "http://apt-mirror.example.internal/ubuntu"   # CHANGEME
+
+stig_ntp_servers:                       # CHANGEME
+  - ntp1.example.internal
+  - ntp2.example.internal
+
+stig_sudo_group_allowed: [stigadmin]
+
+# grub-mkpasswd-pbkdf2 output, ideally from a vault file
+# stig_grub_password_pbkdf2: "grub.pbkdf2.sha512.600000.ABC..."
+
+# stig_audit_remote_server: auditlog.example.internal
+# stig_rsyslog_remote: "@@syslog.example.internal:514"

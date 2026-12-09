@@ -1,0 +1,7 @@
+---
+profile: basic
+offline: true
+skip_list:
+  - var-naming[no-role-prefix]   # role uses the shorter stig_ prefix on purpose
+  - name[casing]                 # task names start with tool names like sshd, ufw
+  - no-tabs                      # pam-configs content uses tabs like the distro files

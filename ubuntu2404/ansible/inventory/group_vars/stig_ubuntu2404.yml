@@ -1,0 +1,28 @@
+---
+# Site values for the ubuntu2404_stig role. Every variable and its default is in
+# roles/ubuntu2404_stig/defaults/main.yml. Values marked SITE need your data.
+
+# SITE: internal NTP servers reachable from the disconnected network.
+u24stig_ntp_servers:
+  - ntp1.example.internal
+  - ntp2.example.internal
+
+# SITE: GRUB password hash from `grub-mkpasswd-pbkdf2` (UBTU-24-102000). Put it in a vault.
+u24stig_grub_password_pbkdf2: ""
+
+# SITE: audit offload (UBTU-24-100450) and remote syslog. Empty = not configured.
+u24stig_audit_remote_server: ""
+u24stig_rsyslog_remote: ""
+
+# Offline APT bundle built by scripts/stage-offline.sh. Leave empty if the target
+# already uses a local mirror of the Ubuntu archive.
+u24stig_apt_bundle_src: "{{ playbook_dir }}/../bundle/apt-repo"
+
+# Extra inbound services besides SSH (UBTU-24-300041).
+u24stig_ufw_allow: []
+
+# FIPS needs Ubuntu Pro (UBTU-24-600030).
+u24stig_enable_fips: false
+
+# Reboot at the end when GRUB, audit immutability or FIPS changed.
+u24stig_reboot: true

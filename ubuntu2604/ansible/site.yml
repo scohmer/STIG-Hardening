@@ -1,0 +1,11 @@
+---
+# Apply the Ubuntu 26.04 STIG baseline.
+#   ansible-playbook site.yml                      # all hosts in inventory
+#   ansible-playbook site.yml --check --diff       # dry run
+#   ansible-playbook site.yml --tags ssh,audit     # subset
+#   ansible-playbook site.yml --skip-tags aide     # skip slow AIDE init
+- name: STIG harden Ubuntu 26.04
+  hosts: "{{ stig_target_hosts | default('ubuntu2604') }}"
+  gather_facts: true
+  roles:
+    - role: stig_ubuntu2604

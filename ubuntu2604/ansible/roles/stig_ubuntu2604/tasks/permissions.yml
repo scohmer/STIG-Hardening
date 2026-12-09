@@ -1,0 +1,46 @@
+---
+# Each task prints what it changed; an empty result means already compliant.
+- name: Library files mode 0755 or less (UBTU-24-300006)
+  ansible.builtin.shell: >-
+    find -L /lib /lib64 /usr/lib /usr/lib64 -xdev -type f -perm /022 -print -exec chmod go-w {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+- name: Library files and dirs owned by root (UBTU-24-300007/300008)
+  ansible.builtin.shell: >-
+    find /lib /lib64 /usr/lib /usr/lib64 -xdev ! -user root -print -exec chown root {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+- name: Library files and dirs group-owned by root (UBTU-24-300009/300010)
+  ansible.builtin.shell: >-
+    find /lib /lib64 /usr/lib /usr/lib64 -xdev ! -group root -print -exec chgrp root {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+- name: System commands mode 0755 or less (UBTU-24-300011, 901260)
+  ansible.builtin.shell: >-
+    find -L /bin /sbin /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin -xdev -perm /022 -print -exec chmod go-w {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+- name: System commands owned by root (UBTU-24-300012, 901270)
+  ansible.builtin.shell: >-
+    find /bin /sbin /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin -xdev ! -user root -print -exec chown root {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+# Some commands are setgid to a system group (e.g. crontab, ssh-agent,
+# chage, expiry). STIG allows system accounts, so only fix GIDs >= 1000.
+- name: System commands group-owned by root or a system group (UBTU-24-300013, 901280)
+  ansible.builtin.shell: >-
+    find /bin /sbin /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin -xdev -gid +999 -print -exec chgrp root {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0
+
+- name: Sticky bit on world-writable directories (UBTU-24-600150)
+  ansible.builtin.shell: >-
+    df --local -P | awk 'NR>1 {print $6}' |
+    xargs -I '{}' find '{}' -xdev -type d -perm -0002 ! -perm -1000 -print -exec chmod +t {} + 2>/dev/null || true
+  register: r
+  changed_when: r.stdout | length > 0

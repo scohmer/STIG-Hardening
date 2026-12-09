@@ -1,0 +1,58 @@
+## Managed by Ansible (stig_ubuntu2604)
+## Canonical Ubuntu 24.04 LTS STIG V1R6 audit rules, applied to Ubuntu 26.04.
+
+## --- file watches --------------------------------------------------------
+{% for r in stig_watch_stat.results if r.stat.exists %}
+-w {{ r.item.path }} -p wa -k {{ r.item.key }}
+{% endfor %}
+
+## --- privileged commands -------------------------------------------------
+{% set seen = [] %}
+{% for r in stig_cmd_real.results %}
+{%   for p in [r.item.item.path, r.stdout] | unique %}
+{%     if p not in seen %}
+{%       set _ = seen.append(p) %}
+-a always,exit -F path={{ p }} -F perm=x -F auid>=1000 -F auid!=unset -k {{ r.item.item.key }}
+{%     endif %}
+{%   endfor %}
+{% endfor %}
+
+## --- execution with elevated privileges (UBTU-24-200580) -----------------
+-a always,exit -F arch=b64 -S execve -C uid!=euid -F euid=0 -k execpriv
+-a always,exit -F arch=b64 -S execve -C gid!=egid -F egid=0 -k execpriv
+-a always,exit -F arch=b32 -S execve -C uid!=euid -F euid=0 -k execpriv
+-a always,exit -F arch=b32 -S execve -C gid!=egid -F egid=0 -k execpriv
+
+## --- extended attributes (UBTU-24-900130) --------------------------------
+{% for a in ['b32', 'b64'] %}
+-a always,exit -F arch={{ a }} -S setxattr,fsetxattr,lsetxattr,removexattr,fremovexattr,lremovexattr -F auid>=1000 -F auid!=unset -k perm_mod
+-a always,exit -F arch={{ a }} -S setxattr,fsetxattr,lsetxattr,removexattr,fremovexattr,lremovexattr -F auid=0 -k perm_mod
+{% endfor %}
+
+## --- ownership and mode changes (UBTU-24-900140/900150) ------------------
+{% for a in ['b32', 'b64'] %}
+-a always,exit -F arch={{ a }} -S chown,fchown,fchownat,lchown -F auid>=1000 -F auid!=unset -k perm_chng
+-a always,exit -F arch={{ a }} -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_chng
+{% endfor %}
+{% if stig_fchmodat2.rc == 0 %}
+## fchmodat2 (Linux 6.6+) is not named in the 24.04 STIG; added for 26.04.
+-a always,exit -F arch=b64 -S fchmodat2 -F auid>=1000 -F auid!=unset -k perm_chng
+{% endif %}
+
+## --- unsuccessful file access (UBTU-24-900160) ---------------------------
+{% for a in ['b32', 'b64'] %}
+{%   for e in ['EPERM', 'EACCES'] %}
+-a always,exit -F arch={{ a }} -S creat,open,openat,open_by_handle_at,truncate,ftruncate -F exit=-{{ e }} -F auid>=1000 -F auid!=unset -k perm_access
+{%   endfor %}
+{% endfor %}
+
+## --- kernel modules (UBTU-24-900340/900350) ------------------------------
+{% for a in ['b32', 'b64'] %}
+-a always,exit -F arch={{ a }} -S init_module,finit_module -F auid>=1000 -F auid!=unset -k module_chng
+-a always,exit -F arch={{ a }} -S delete_module -F auid>=1000 -F auid!=unset -k module_chng
+{% endfor %}
+
+## --- file deletion (UBTU-24-900540) --------------------------------------
+{% for a in ['b32', 'b64'] %}
+-a always,exit -F arch={{ a }} -S unlink,unlinkat,rename,renameat -F auid>=1000 -F auid!=unset -k delete
+{% endfor %}

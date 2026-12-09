@@ -1,0 +1,106 @@
+---
+# ubuntu2404_stig: apply DISA Canonical Ubuntu 24.04 LTS STIG settings.
+# Every task name starts with the STIG rule ID(s) it addresses.
+# Tags: one per section (packages, fips, boot, kernel, accounts, ssh, banner,
+# audit, aide, logging, permissions, firewall, time, apt, gui, pki).
+
+- name: Preflight checks
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: Packages
+  ansible.builtin.import_tasks: packages.yml
+  when: u24stig_section_packages | bool
+  tags: [packages]
+
+- name: FIPS
+  ansible.builtin.import_tasks: fips.yml
+  when: u24stig_section_fips | bool and u24stig_enable_fips | bool
+  tags: [fips]
+
+- name: Boot loader
+  ansible.builtin.import_tasks: boot.yml
+  when: u24stig_section_boot | bool
+  tags: [boot]
+
+- name: Kernel and modules
+  ansible.builtin.import_tasks: kernel.yml
+  when: u24stig_section_kernel | bool
+  tags: [kernel]
+
+- name: Accounts, passwords and PAM
+  ansible.builtin.import_tasks: accounts.yml
+  when: u24stig_section_accounts | bool
+  tags: [accounts]
+
+- name: Banners
+  ansible.builtin.import_tasks: banner.yml
+  when: u24stig_section_banner | bool
+  tags: [banner]
+
+- name: SSH
+  ansible.builtin.import_tasks: ssh.yml
+  when: u24stig_section_ssh | bool
+  tags: [ssh]
+
+- name: Audit
+  ansible.builtin.import_tasks: audit.yml
+  when: u24stig_section_audit | bool
+  tags: [audit]
+
+- name: Logging and journal
+  ansible.builtin.import_tasks: logging.yml
+  when: u24stig_section_logging | bool
+  tags: [logging]
+
+- name: File permissions
+  ansible.builtin.import_tasks: permissions.yml
+  when: u24stig_section_permissions | bool
+  tags: [permissions]
+
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml
+  when: u24stig_section_firewall | bool
+  tags: [firewall]
+
+- name: Time
+  ansible.builtin.import_tasks: time.yml
+  when: u24stig_section_time | bool
+  tags: [time]
+
+- name: APT
+  ansible.builtin.import_tasks: apt.yml
+  when: u24stig_section_apt | bool
+  tags: [apt]
+
+- name: GNOME desktop (only if installed)
+  ansible.builtin.import_tasks: gui.yml
+  when: u24stig_section_gui | bool
+  tags: [gui]
+
+- name: PKI and smart card
+  ansible.builtin.import_tasks: pki.yml
+  when: u24stig_section_pki | bool
+  tags: [pki]
+
+# AIDE last, so its baseline captures the hardened state.
+- name: AIDE
+  ansible.builtin.import_tasks: aide.yml
+  when: u24stig_section_aide | bool
+  tags: [aide]
+
+- name: Run pending handlers
+  ansible.builtin.meta: flush_handlers
+  tags: [always]
+
+- name: Manual and site-specific findings
+  ansible.builtin.import_tasks: report.yml
+  tags: [always, report]
+
+- name: Reboot if needed and allowed
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when:
+    - u24stig_reboot | bool
+    - u24stig_reboot_needed | default(false) | bool
+  tags: [always]

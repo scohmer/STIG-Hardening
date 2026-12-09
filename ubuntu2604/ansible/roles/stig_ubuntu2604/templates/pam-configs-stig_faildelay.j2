@@ -1,0 +1,6 @@
+Name: STIG pam_faildelay (stig_ubuntu2604)
+Default: yes
+Priority: 1050
+Auth-Type: Primary
+Auth:
+	required	pam_faildelay.so delay={{ stig_faildelay_usec }}

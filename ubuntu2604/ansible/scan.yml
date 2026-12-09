@@ -1,0 +1,52 @@
+---
+# Run an OpenSCAP scan on each host and fetch the results to ./reports/.
+#   ansible-playbook scan.yml -e scap_datastream=../scap/ssg-ubuntu2604-ds.xml
+- name: OpenSCAP scan
+  hosts: "{{ stig_target_hosts | default('ubuntu2604') }}"
+  gather_facts: true
+  vars:
+    scap_datastream: "{{ playbook_dir }}/../scap/ssg-ubuntu2604-ds.xml"
+    scap_profile: xccdf_org.ssgproject.content_profile_stig
+    scap_remote_dir: /var/tmp/stig-scan
+    scap_stamp: "{{ ansible_facts['date_time']['iso8601_basic_short'] }}"
+  tasks:
+    - name: Remote scan directory
+      ansible.builtin.file:
+        path: "{{ scap_remote_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy SCAP datastream
+      ansible.builtin.copy:
+        src: "{{ scap_datastream }}"
+        dest: "{{ scap_remote_dir }}/ds.xml"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Run oscap (exit 2 just means some rules failed)
+      ansible.builtin.command: >-
+        oscap xccdf eval --profile {{ scap_profile }}
+        --results-arf {{ scap_remote_dir }}/arf.xml
+        --report {{ scap_remote_dir }}/report.html
+        {{ scap_remote_dir }}/ds.xml
+      register: scap_run
+      changed_when: false
+      failed_when: scap_run.rc not in [0, 2]
+
+    - name: Fetch results
+      ansible.builtin.fetch:
+        src: "{{ scap_remote_dir }}/{{ item }}"
+        dest: "{{ playbook_dir }}/reports/{{ inventory_hostname }}-{{ scap_stamp }}-{{ item }}"
+        flat: true
+      loop: [arf.xml, report.html]
+
+    - name: Pass/fail counts
+      ansible.builtin.debug:
+        msg: >-
+          pass={{ scap_run.stdout | regex_findall('Result\s+pass') | length }}
+          fail={{ scap_run.stdout | regex_findall('Result\s+fail') | length }}
+          notapplicable={{ scap_run.stdout | regex_findall('Result\s+notapplicable') | length }}
+          notchecked={{ scap_run.stdout | regex_findall('Result\s+notchecked') | length }}

@@ -1,0 +1,17 @@
+---
+- name: Preflight | Target must be Ubuntu 24.04
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['distribution_version'] == '24.04'
+    fail_msg: "This role targets Ubuntu 24.04 only; found {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}."
+
+- name: Preflight | Gather package facts
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Preflight | Warn about lockout risks before they apply
+  ansible.builtin.debug:
+    msg:
+      - "This run locks root, sets faillock deny={{ u24stig_faillock_deny }} with unlock_time={{ u24stig_faillock_unlock_time }},"
+      - "and removes NOPASSWD sudo. Keep a console session open and know the admin password."

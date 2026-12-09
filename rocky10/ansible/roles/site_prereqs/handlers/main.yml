@@ -1,0 +1,7 @@
+---
+- name: Reload fapolicyd rules
+  ansible.builtin.shell: |
+    set -e
+    fagenrules
+    systemctl try-restart fapolicyd
+  changed_when: true

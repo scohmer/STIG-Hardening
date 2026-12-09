@@ -1,0 +1,80 @@
+---
+- name: UBTU-24-100200 | rsyslog enabled and running
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    enabled: true
+    state: started
+
+- name: UBTU-24-200090 | Log remote access methods
+  ansible.builtin.copy:
+    dest: /etc/rsyslog.d/40-stig.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-200090.
+      auth.*,authpriv.*      /var/log/secure
+      daemon.*               /var/log/messages
+      {% if u24stig_rsyslog_remote | length > 0 %}
+      *.*                    {{ u24stig_rsyslog_remote }}
+      {% endif %}
+  notify: Restart rsyslog
+
+- name: UBTU-24-700020 700060 700070 700080 700090 | Journal permissions persist across boots
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/00-stig-journal.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). Read before systemd.conf, so these entries win.
+      z /run/log/journal 2750 root systemd-journal - -
+      Z /run/log/journal/%m ~2750 root systemd-journal - -
+      z /var/log/journal 2750 root systemd-journal - -
+      z /var/log/journal/%m 2750 root systemd-journal - -
+      z /var/log/journal/%m/system.journal 0640 root systemd-journal - -
+  notify: Apply tmpfiles
+
+- name: UBTU-24-700020 | Journal files 0640 now
+  ansible.builtin.shell: |
+    set -e
+    for d in /run/log/journal /var/log/journal; do
+      [ -d "$d" ] || continue
+      find "$d" -type f -perm /0137 -print -exec chmod 0640 {} +
+      find "$d" -type d -perm /0027 -print -exec chmod 2750 {} +
+      find "$d" ! -user root -print -exec chown root {} +
+      find "$d" ! -group systemd-journal -print -exec chgrp systemd-journal {} +
+    done
+  register: u24stig_journal_perms
+  changed_when: u24stig_journal_perms.stdout | length > 0
+
+- name: UBTU-24-700030 700040 700050 | journalctl owned by root, mode 0740
+  ansible.builtin.file:
+    path: /usr/bin/journalctl
+    owner: root
+    group: root
+    mode: "0740"
+
+- name: UBTU-24-700100 700110 700120 | /var/log owned root:syslog, mode 0755
+  ansible.builtin.file:
+    path: /var/log
+    owner: root
+    group: syslog
+    mode: "0755"
+
+- name: UBTU-24-700130 700140 700150 | /var/log/syslog owned syslog:adm, mode 0640
+  ansible.builtin.file:
+    path: /var/log/syslog
+    owner: syslog
+    group: adm
+    mode: "0640"
+    state: touch
+    modification_time: preserve
+    access_time: preserve
+
+- name: UBTU-24-700010 | Log files 0640 or less
+  ansible.builtin.shell: >
+    find /var/log -type f -perm /137 ! -name '*[bw]tmp' ! -name '*lastlog' ! -path '/var/log/journal/*'
+    -print -exec chmod u-x,g-wx,o-rwx {} +
+  register: u24stig_logfile_perms
+  changed_when: u24stig_logfile_perms.stdout | length > 0

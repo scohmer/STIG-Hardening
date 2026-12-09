@@ -1,0 +1,43 @@
+---
+- name: UBTU-24-909890 | AIDE protects audit tools
+  ansible.builtin.blockinfile:
+    path: /etc/aide/aide.conf
+    marker: "# {mark} STIG UBTU-24-909890 (managed by Ansible)"
+    block: |
+      /sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512
+      /sbin/auditd p+i+n+u+g+s+b+acl+xattrs+sha512
+      /sbin/ausearch p+i+n+u+g+s+b+acl+xattrs+sha512
+      /sbin/aureport p+i+n+u+g+s+b+acl+xattrs+sha512
+      /sbin/autrace p+i+n+u+g+s+b+acl+xattrs+sha512
+      /sbin/augenrules p+i+n+u+g+s+b+acl+xattrs+sha512
+  register: u24stig_aide_conf
+
+- name: UBTU-24-100130 | AIDE reports changes (notify on baseline change)
+  ansible.builtin.lineinfile:
+    path: /etc/default/aide
+    regexp: '^\s*#?\s*SILENTREPORTS='
+    line: SILENTREPORTS=no
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: UBTU-24-100120 | Daily AIDE check timer enabled
+  ansible.builtin.systemd_service:
+    name: dailyaidecheck.timer
+    enabled: true
+    state: started
+
+- name: UBTU-24-100110 | Check for an AIDE database
+  ansible.builtin.stat:
+    path: /var/lib/aide/aide.db
+  register: u24stig_aide_db
+
+- name: UBTU-24-100110 | Build AIDE database (several minutes)
+  ansible.builtin.command: aideinit --yes --force
+  when:
+    - u24stig_aide_init | bool
+    - not u24stig_aide_db.stat.exists or u24stig_aide_conf is changed
+  async: 3600
+  poll: 15
+  changed_when: true

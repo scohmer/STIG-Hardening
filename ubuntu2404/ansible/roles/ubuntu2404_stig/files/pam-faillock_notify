@@ -1,0 +1,9 @@
+Name: Notify of failed login attempts and reset count upon success (STIG UBTU-24-200610)
+Default: yes
+Priority: 1025
+Auth-Type: Primary
+Auth:
+	requisite	pam_faillock.so preauth
+Account-Type: Primary
+Account:
+	required	pam_faillock.so

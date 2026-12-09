@@ -1,0 +1,7 @@
+---
+site_grub_superuser: bootadmin
+site_luks_tpm2_unlock: false
+site_luks_passphrase: ""
+site_luks_tpm2_pcrs: "7"
+site_aide_reinit: true
+site_reboot_after: true

@@ -1,0 +1,29 @@
+---
+# Order matters: allow SSH before enabling, or the run cuts its own connection.
+- name: UBTU-24-600200 | Rate-limit SSH
+  community.general.ufw:
+    rule: limit
+    port: "{{ u24stig_ufw_ssh_port }}"
+    proto: tcp
+
+- name: UBTU-24-300041 | Allow only authorized services
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto | default('tcp') }}"
+  loop: "{{ u24stig_ufw_allow }}"
+
+- name: UBTU-24-100310 | Default deny inbound
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: UBTU-24-100310 | Enable ufw
+  community.general.ufw:
+    state: enabled
+
+- name: UBTU-24-100310 | ufw service enabled
+  ansible.builtin.systemd_service:
+    name: ufw
+    enabled: true
+    state: started

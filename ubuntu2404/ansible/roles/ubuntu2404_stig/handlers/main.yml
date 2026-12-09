@@ -1,0 +1,45 @@
+---
+- name: Flag reboot
+  ansible.builtin.set_fact:
+    u24stig_reboot_needed: true
+
+- name: Update GRUB
+  ansible.builtin.command: update-grub
+  changed_when: true
+
+- name: Restart ssh
+  ansible.builtin.systemd_service:
+    name: ssh
+    state: restarted
+
+- name: Load audit rules
+  ansible.builtin.command: augenrules --load
+  register: u24stig_augenrules
+  changed_when: true
+  # Once "-e 2" is active the kernel refuses new rules until reboot.
+  failed_when: false
+  notify: Flag reboot
+
+- name: Restart auditd
+  # auditd refuses systemctl restart; use the service wrapper.
+  ansible.builtin.command: service auditd restart  # noqa: command-instead-of-module
+  changed_when: true
+
+- name: Restart rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    state: restarted
+
+- name: Restart chrony
+  ansible.builtin.systemd_service:
+    name: chrony
+    state: restarted
+
+- name: Apply tmpfiles
+  ansible.builtin.command: systemd-tmpfiles --create
+  changed_when: true
+  failed_when: false
+
+- name: Update dconf
+  ansible.builtin.command: dconf update
+  changed_when: true

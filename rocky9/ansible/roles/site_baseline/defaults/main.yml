@@ -1,0 +1,48 @@
+---
+# Packages the STIG expects. The SSG playbook installs these too; doing it up front
+# gives a clear failure if the local repos are wrong, before 400+ STIG tasks run.
+site_baseline_packages:
+  - aide
+  - audit
+  - audispd-plugins
+  - chrony
+  - crypto-policies-scripts
+  - fapolicyd
+  - firewalld
+  - libpwquality
+  - opensc
+  - openscap-scanner
+  - openssl-pkcs11
+  - pcsc-lite
+  - policycoreutils
+  - policycoreutils-python-utils
+  - python3-libselinux
+  - rng-tools
+  - rsyslog
+  - rsyslog-gnutls
+  - s-nail
+  - scap-security-guide
+  - sudo
+  - tmux
+  - usbguard
+
+site_baseline_absent_packages:
+  - abrt
+  - gssproxy
+  - iprutils
+  - nfs-utils
+  - quagga
+  - rsh-server
+  - sendmail
+  - telnet-server
+  - tftp-server
+  - tuned
+  - vsftpd
+  - ypserv
+
+site_baseline_services:
+  - auditd
+  - chronyd
+  - firewalld
+  - rsyslog
+  - sshd

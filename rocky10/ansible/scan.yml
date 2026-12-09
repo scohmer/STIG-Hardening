@@ -1,0 +1,100 @@
+---
+# Scan Rocky 10 hosts with OpenSCAP against the DISA STIG profile and pull the
+# reports back to ./reports/<host>/.
+#
+#   ansible-playbook scan.yml --ask-vault-pass
+#   ansible-playbook scan.yml --ask-vault-pass -e scan_content=packaged
+#
+# scan_content:
+#   upstream (default) - files/scap/ssg-rocky10-ds.xml, made by
+#                        ../scap/make-rocky-ds.sh from SSG 0.1.83 (matches the
+#                        role version, DISA V1R3)
+#   packaged           - the scap-security-guide RPM from the Rocky repos
+#                        (may be an older SSG release than the role)
+- name: OpenSCAP DISA STIG scan
+  hosts: rocky10_stig
+  become: true
+  gather_facts: true
+  vars:
+    scan_content: upstream
+    scan_profile: xccdf_org.ssgproject.content_profile_stig
+    scan_dir: /var/tmp/stig-scan
+    scan_stamp: "{{ ansible_facts['date_time']['iso8601_basic_short'] }}"
+    scan_local_reports: "{{ playbook_dir }}/reports/{{ inventory_hostname }}"
+  tasks:
+    - name: Install the scanner
+      ansible.builtin.dnf:
+        name: [openscap-scanner, scap-security-guide]
+        state: present
+
+    - name: Create scan working directory
+      ansible.builtin.file:
+        path: "{{ scan_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Copy the Rocky-adapted upstream datastream
+      ansible.builtin.copy:
+        src: files/scap/ssg-rocky10-ds.xml
+        dest: "{{ scan_dir }}/ssg-rocky10-ds.xml"
+        mode: "0600"
+      when: scan_content == 'upstream'
+
+    - name: Find the packaged datastream
+      ansible.builtin.find:
+        paths: /usr/share/xml/scap/ssg/content
+        patterns: ["ssg-rl10-ds.xml", "ssg-rocky10-ds.xml", "ssg-rhel10-ds.xml"]
+      register: scan_pkg_ds
+      when: scan_content == 'packaged'
+
+    - name: Choose datastream
+      ansible.builtin.set_fact:
+        scan_ds: >-
+          {{ (scan_dir ~ '/ssg-rocky10-ds.xml') if scan_content == 'upstream'
+             else (scan_pkg_ds.files | map(attribute='path') | sort | first) }}
+
+    - name: Run oscap (exit code 2 just means some rules failed)
+      ansible.builtin.command:
+        argv:
+          - oscap
+          - xccdf
+          - eval
+          - --profile
+          - "{{ scan_profile }}"
+          - --results-arf
+          - "{{ scan_dir }}/arf-{{ scan_stamp }}.xml"
+          - --report
+          - "{{ scan_dir }}/report-{{ scan_stamp }}.html"
+          - --stig-viewer
+          - "{{ scan_dir }}/stigviewer-{{ scan_stamp }}.xml"
+          - "{{ scan_ds }}"
+      register: scan_run
+      changed_when: false
+      failed_when: scan_run.rc not in [0, 2]
+
+    - name: Summarise results
+      ansible.builtin.set_fact:
+        scan_summary:
+          pass: "{{ scan_run.stdout | regex_findall('Result\\s+pass') | length }}"
+          fail: "{{ scan_run.stdout | regex_findall('Result\\s+fail') | length }}"
+          notapplicable: "{{ scan_run.stdout | regex_findall('Result\\s+notapplicable') | length }}"
+          notchecked: "{{ scan_run.stdout | regex_findall('Result\\s+notchecked') | length }}"
+
+    - name: Show summary
+      ansible.builtin.debug:
+        var: scan_summary
+
+    - name: Warn if the content did not recognise the OS
+      ansible.builtin.debug:
+        msg: >-
+          Almost every rule is notapplicable: the datastream did not recognise this
+          host as RHEL 10 family. Use ../scap/make-rocky-ds.sh output or the
+          packaged content.
+      when: (scan_summary.pass | int) + (scan_summary.fail | int) < 20
+
+    - name: Fetch reports
+      ansible.builtin.fetch:
+        src: "{{ scan_dir }}/{{ item }}-{{ scan_stamp }}.{{ 'html' if item == 'report' else 'xml' }}"
+        dest: "{{ scan_local_reports }}/"
+        flat: true
+      loop: [report, arf, stigviewer]

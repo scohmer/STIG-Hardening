@@ -1,0 +1,86 @@
+---
+- name: Locate SSG datastream
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ stig_verify_datastream_candidates }}"
+  register: stig_verify_ds_stat
+
+- name: Pick datastream
+  ansible.builtin.set_fact:
+    stig_verify_ds: "{{ (stig_verify_ds_stat.results | selectattr('stat.exists') | map(attribute='item') | list | first) | default('') }}"
+
+- name: Fail if no datastream found
+  ansible.builtin.fail:
+    msg: "No SSG datastream found; is scap-security-guide installed? Looked in {{ stig_verify_datastream_candidates }}"
+  when: stig_verify_ds | length == 0
+
+- name: Create scan output directory
+  ansible.builtin.file:
+    path: "{{ stig_verify_remote_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Set scan file names
+  ansible.builtin.set_fact:
+    stig_verify_stamp: "{{ inventory_hostname }}-{{ ansible_facts['date_time']['iso8601_basic_short'] }}"
+
+- name: Run OpenSCAP STIG scan (rc 2 = some rules failed, which is reported, not fatal)
+  ansible.builtin.command: >-
+    oscap xccdf eval
+    --profile {{ stig_verify_profile }}
+    --results-arf {{ stig_verify_remote_dir }}/{{ stig_verify_stamp }}-arf.xml
+    --report {{ stig_verify_remote_dir }}/{{ stig_verify_stamp }}-report.html
+    {{ stig_verify_ds }}
+  register: stig_verify_scan
+  changed_when: false
+  failed_when: stig_verify_scan.rc not in [0, 2]
+
+- name: Summarise results
+  ansible.builtin.set_fact:
+    stig_verify_summary:
+      host: "{{ inventory_hostname }}"
+      datastream: "{{ stig_verify_ds }}"
+      pass: "{{ stig_verify_scan.stdout_lines | select('search', '^Result\\s+pass') | list | length }}"
+      fail: "{{ stig_verify_scan.stdout_lines | select('search', '^Result\\s+fail') | list | length }}"
+      notapplicable: "{{ stig_verify_scan.stdout_lines | select('search', '^Result\\s+notapplicable') | list | length }}"
+      notchecked: "{{ stig_verify_scan.stdout_lines | select('search', '^Result\\s+notchecked') | list | length }}"
+
+- name: Show summary
+  ansible.builtin.debug:
+    var: stig_verify_summary
+
+- name: Fetch reports to control node
+  ansible.builtin.fetch:
+    src: "{{ stig_verify_remote_dir }}/{{ stig_verify_stamp }}-{{ item }}"
+    dest: "{{ stig_verify_fetch_dir }}/{{ inventory_hostname }}/"
+    flat: true
+  loop:
+    - arf.xml
+    - report.html
+
+- name: Optional DISA SCAP benchmark scan
+  when: stig_verify_disa_benchmark | length > 0
+  block:
+    - name: Copy DISA benchmark to host
+      ansible.builtin.copy:
+        src: "{{ stig_verify_disa_benchmark }}"
+        dest: "{{ stig_verify_remote_dir }}/disa-benchmark.xml"
+        mode: "0600"
+
+    - name: Run DISA benchmark scan
+      ansible.builtin.command: >-
+        oscap xccdf eval
+        --profile {{ stig_verify_disa_profile }}
+        --results {{ stig_verify_remote_dir }}/{{ stig_verify_stamp }}-disa-xccdf.xml
+        {{ stig_verify_remote_dir }}/disa-benchmark.xml
+      register: stig_verify_disa_scan
+      changed_when: false
+      failed_when: stig_verify_disa_scan.rc not in [0, 2]
+
+    - name: Fetch DISA results (import into STIG Viewer / eMASS checklist)
+      ansible.builtin.fetch:
+        src: "{{ stig_verify_remote_dir }}/{{ stig_verify_stamp }}-disa-xccdf.xml"
+        dest: "{{ stig_verify_fetch_dir }}/{{ inventory_hostname }}/"
+        flat: true

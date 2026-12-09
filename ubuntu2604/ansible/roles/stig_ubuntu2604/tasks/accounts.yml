@@ -1,0 +1,96 @@
+---
+- name: login.defs settings (UBTU-24-300030, 400300, 400310, 400400)
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^\s*#?\s*{{ item.key }}\s'
+    line: "{{ item.key }}\t{{ item.value }}"
+  loop:
+    - {key: PASS_MIN_DAYS, value: "{{ stig_pass_min_days }}"}
+    - {key: PASS_MAX_DAYS, value: "{{ stig_pass_max_days }}"}
+    - {key: UMASK, value: "{{ stig_umask }}"}
+    - {key: ENCRYPT_METHOD, value: SHA512}
+    - {key: SHA_CRYPT_MIN_ROUNDS, value: "{{ stig_pam_unix_rounds }}"}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Disable accounts after inactivity (UBTU-24-200260)
+  ansible.builtin.lineinfile:
+    path: /etc/default/useradd
+    regexp: '^\s*#?\s*INACTIVE='
+    line: "INACTIVE={{ stig_inactive_days }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Limit concurrent sessions (UBTU-24-200000)
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/99-stig-maxlogins.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      *    hard    maxlogins    {{ stig_maxlogins }}
+
+- name: Shell inactivity timeout (UBTU-24-200060)
+  ansible.builtin.copy:
+    dest: /etc/profile.d/99-stig-tmout.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      TMOUT={{ stig_tmout }}
+      readonly TMOUT
+      export TMOUT
+
+- name: Read root password status
+  ansible.builtin.command: passwd -S root
+  register: stig_root_status
+  changed_when: false
+
+- name: Lock the root password (UBTU-24-400110)
+  ansible.builtin.command: passwd -l root
+  when:
+    - stig_lock_root_password | bool
+    - stig_root_status.stdout.split()[1] != 'L'
+
+- name: Find accounts with empty password fields (UBTU-24-300027)
+  ansible.builtin.shell: >-
+    awk -F: '($2 == "") {print $1}' /etc/shadow
+  register: stig_empty_pw
+  changed_when: false
+
+- name: Lock accounts with empty passwords
+  ansible.builtin.command: passwd -l {{ item }}
+  loop: "{{ stig_empty_pw.stdout_lines }}"
+
+- name: Find duplicate UIDs (UBTU-24-400000)
+  ansible.builtin.shell: >-
+    set -o pipefail; cut -d: -f3 /etc/passwd | sort -n | uniq -d
+  args:
+    executable: /bin/bash
+  register: stig_dup_uid
+  changed_when: false
+
+- name: Record duplicate UIDs
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-400000 duplicate UIDs: ' ~ (stig_dup_uid.stdout_lines | join(','))] }}"
+  when: stig_dup_uid.stdout_lines | length > 0
+
+- name: Apply password ageing to existing interactive users
+  ansible.builtin.shell: |
+    set -o pipefail
+    awk -F: '($3 >= 1000 && $3 < 65534) {print $1}' /etc/passwd | while read -r u; do
+      cur=$(chage -l "$u" | awk -F': ' '/Maximum number/ {print $2}')
+      if [ "$cur" != "{{ stig_pass_max_days }}" ]; then
+        chage -m {{ stig_pass_min_days }} -M {{ stig_pass_max_days }} "$u" && echo "changed $u"
+      fi
+    done
+  args:
+    executable: /bin/bash
+  environment:
+    LC_ALL: C
+  register: stig_chage
+  changed_when: "'changed' in stig_chage.stdout"

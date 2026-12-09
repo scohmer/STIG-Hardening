@@ -1,0 +1,27 @@
+---
+# Apply the DISA RHEL 10 STIG (V1R3) to Rocky Linux 10 hosts.
+#
+#   ansible-playbook site.yml --ask-vault-pass            # everything
+#   ansible-playbook site.yml --ask-vault-pass --check    # dry run (approximate)
+#   ansible-playbook site.yml --tags DISA-STIG-RHEL-10-200630   # one STIG item
+#
+- name: Harden Rocky Linux 10 to the DISA STIG
+  hosts: rocky10_stig
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Confirm the target is Rocky Linux 10
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Rocky'
+          - ansible_facts['distribution_major_version'] == '10'
+        fail_msg: "This playbook is for Rocky Linux 10 (found {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }})."
+      tags: [always]
+
+  roles:
+    - role: site_prereqs
+      tags: [site_prereqs]
+    - role: RedHatOfficial.rhel10_stig
+    - role: site_post
+      tags: [site_post]

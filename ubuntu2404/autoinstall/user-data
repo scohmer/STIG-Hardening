@@ -1,0 +1,108 @@
+#cloud-config
+# Ubuntu 24.04 LTS - DISA STIG base install (Subiquity autoinstall).
+# Autoinstall is Ubuntu's equivalent of a RHEL kickstart file. See ../README.md.
+#
+# Values marked CHANGE-ME must be replaced before a real build:
+#   identity.password    temp password "ChangeMe-STIG-2404!" (hash below). Replace with
+#                        `mkpasswd -m sha-512 -R 100000` (package whois).
+#   ssh.authorized-keys  your admin public key (ECDSA P-384 or RSA 3072+; ed25519 fails under FIPS).
+#   dm_crypt key         only if you turn LUKS on (see storage). Rotate with `cryptsetup luksChangeKey`.
+#   apt mirror URI       your internal mirror, or leave it: install falls back to the ISO.
+autoinstall:
+  version: 1
+  interactive-sections: []
+  refresh-installer:
+    update: false                # disconnected: never try to download a newer installer
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  timezone: Etc/UTC              # UBTU-24-901220
+  source:
+    id: ubuntu-server            # full server, not minimal
+    search_drivers: false
+
+  network:
+    version: 2
+    ethernets:
+      lan:
+        match:
+          name: "en*"
+        dhcp4: true
+
+  apt:
+    geoip: false
+    preserve_sources_list: false
+    # If the mirror is unreachable, install from the packages on the ISO.
+    fallback: offline-install
+    mirror-selection:
+      primary:
+        - uri: "http://apt-mirror.example.internal/ubuntu"   # CHANGE-ME
+
+  identity:
+    hostname: u2404-stig
+    realname: System Administrator
+    username: sysadmin
+    password: "$6$L0sYil0xHQQc0aS6$MR/oYPxijDVRKHuHg8DB.umFXTQ3DEZRH..grcP7Is4o1tU2mTJjC278eCv0X5FiERejXzx0dKqrF5b3hmXIs1"   # CHANGE-ME
+
+  ssh:
+    install-server: true         # openssh-server ships on the ISO
+    allow-pw: true               # Ansible becomes with sudo password; key login for SSH
+    authorized-keys:
+      - "ecdsa-sha2-nistp384 AAAA...CHANGE-ME admin@build"
+
+  # Hardening packages come from Ansible (one source of truth), so the install
+  # works from the ISO alone with no mirror.
+  packages: []
+  updates: security
+
+  # UEFI, single disk (the largest), GPT, LVM. Needs a disk of 64 GB or more.
+  # No disk encryption by default so the system boots unattended (UBTU-24-600090 stays open).
+  # Separate /home, /tmp, /var, /var/tmp, /var/log, /var/log/audit with restrictive
+  # mount options. UBTU-24-900920 (audit storage).
+  storage:
+    config:
+      - {type: disk, id: disk0, match: {size: largest}, ptable: gpt, wipe: superblock-recursive, preserve: false, grub_device: false}
+      - {type: partition, id: part-efi, device: disk0, number: 1, size: 1G, flag: boot, grub_device: true, wipe: superblock, preserve: false}
+      - {type: partition, id: part-boot, device: disk0, number: 2, size: 2G, wipe: superblock, preserve: false}
+      - {type: partition, id: part-pv, device: disk0, number: 3, size: -1, wipe: superblock, preserve: false}
+      # To encrypt (UBTU-24-600090), uncomment the next line and set the VG devices to [crypt0]:
+      # - {type: dm_crypt, id: crypt0, volume: part-pv, dm_name: cryptroot, key: "CHANGE-ME-luks-passphrase", preserve: false}
+      - {type: lvm_volgroup, id: vg0, name: vg0, devices: [part-pv], preserve: false}
+      - {type: lvm_partition, id: lv-root, volgroup: vg0, name: root, size: 16G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-home, volgroup: vg0, name: home, size: 4G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-tmp, volgroup: vg0, name: tmp, size: 4G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-var, volgroup: vg0, name: var, size: 8G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-vartmp, volgroup: vg0, name: var_tmp, size: 2G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-varlog, volgroup: vg0, name: var_log, size: 4G, wipe: superblock, preserve: false}
+      - {type: lvm_partition, id: lv-audit, volgroup: vg0, name: var_log_audit, size: 8G, wipe: superblock, preserve: false}
+      - {type: format, id: fmt-efi, volume: part-efi, fstype: fat32, preserve: false}
+      - {type: format, id: fmt-boot, volume: part-boot, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-root, volume: lv-root, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-home, volume: lv-home, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-tmp, volume: lv-tmp, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-var, volume: lv-var, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-vartmp, volume: lv-vartmp, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-varlog, volume: lv-varlog, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-audit, volume: lv-audit, fstype: ext4, preserve: false}
+      - {type: mount, id: mnt-root, device: fmt-root, path: /}
+      - {type: mount, id: mnt-boot, device: fmt-boot, path: /boot, options: "nodev,nosuid"}
+      - {type: mount, id: mnt-efi, device: fmt-efi, path: /boot/efi, options: "umask=0077"}
+      - {type: mount, id: mnt-home, device: fmt-home, path: /home, options: "nodev,nosuid"}
+      - {type: mount, id: mnt-tmp, device: fmt-tmp, path: /tmp, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-var, device: fmt-var, path: /var, options: "nodev"}
+      - {type: mount, id: mnt-vartmp, device: fmt-vartmp, path: /var/tmp, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-varlog, device: fmt-varlog, path: /var/log, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-audit, device: fmt-audit, path: /var/log/audit, options: "nodev,nosuid,noexec"}
+    # No swap volume: the installer creates a swap file on /. Add an LV here if you want one.
+
+  late-commands:
+    # Record what built this image.
+    - "echo 'ubuntu2404 STIG base, autoinstall '$(date -u +%Y-%m-%dT%H:%M:%SZ) > /target/etc/stig-build-info"
+    # UBTU-24-400110: no direct root logon.
+    - curtin in-target --target=/target -- passwd -l root
+    # Appliance image: cloud-init has done its job; stop it acting on later boots.
+    - touch /target/etc/cloud/cloud-init.disabled
+    # Optional: copy the Ansible tree from the ISO (if build-iso.sh added it) for a local run.
+    - "if [ -d /cdrom/stig ]; then mkdir -p /target/opt/stig && cp -a /cdrom/stig/. /target/opt/stig/; fi"
+
+  shutdown: poweroff

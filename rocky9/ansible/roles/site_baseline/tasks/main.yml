@@ -1,0 +1,40 @@
+---
+- name: Install STIG-required packages from local repos
+  ansible.builtin.dnf:
+    name: "{{ site_baseline_packages }}"
+    state: present
+
+- name: Remove packages the STIG prohibits
+  ansible.builtin.dnf:
+    name: "{{ site_baseline_absent_packages }}"
+    state: absent
+
+- name: Enable core STIG services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ site_baseline_services }}"
+
+- name: Check FIPS mode
+  ansible.builtin.command: fips-mode-setup --check
+  register: site_baseline_fips
+  changed_when: false
+  failed_when: false
+
+- name: Warn when FIPS is off (STIG requires it; enabling after install is not a supported FIPS build)
+  ansible.builtin.debug:
+    msg: >-
+      FIPS is NOT enabled on {{ inventory_hostname }}. Rebuild with fips=1 on the installer
+      boot line (kickstart/build-iso.sh does this) rather than enabling it after install.
+  when: "'is enabled' not in site_baseline_fips.stdout"
+
+- name: Gather package facts
+  ansible.builtin.package_facts:
+
+- name: Show SSG version on host (should match vendor/SSG_VERSION on the control node)
+  vars:
+    _ssg: "{{ ansible_facts.packages['scap-security-guide'][0] }}"
+    _vendored: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/vendor/SSG_VERSION', errors='ignore') }}"
+  ansible.builtin.debug:
+    msg: "host: {{ _ssg.version }}-{{ _ssg.release }} / vendored: {{ _vendored | default('unknown', true) }}"

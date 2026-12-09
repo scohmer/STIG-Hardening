@@ -1,0 +1,12 @@
+# Collections used by the SSG-generated STIG playbook (ansible.posix: mount, sysctl,
+# seboolean; community.general: ini_file, pamd, ...).
+# Downloaded on a CONNECTED machine with scripts/stage-online.sh, then installed
+# offline into ./collections with scripts/install-offline.sh.
+#
+# Version pins target ansible-core 2.14 (what Rocky 9 AppStream ships). GUESS:
+# if your Rocky 9 point release has a newer ansible-core, you can raise them.
+collections:
+  - name: ansible.posix
+    version: ">=1.5.4,<2.0.0"
+  - name: community.general
+    version: ">=8.6.0,<10.0.0"

@@ -1,0 +1,7 @@
+---
+- name: OpenSCAP STIG scan and report collection
+  hosts: rocky9_stig
+  gather_facts: true
+  roles:
+    - role: stig_verify
+      tags: [verify]

@@ -1,0 +1,81 @@
+## Managed by Ansible (ubuntu2404_stig). DISA Ubuntu 24.04 STIG audit rules.
+## Paths use the real /usr locations (Ubuntu 24.04 has merged /usr).
+
+## UBTU-24-200580 execution of privileged functions
+-a always,exit -F arch=b64 -S execve -C uid!=euid -F euid=0 -F key=execpriv
+-a always,exit -F arch=b64 -S execve -C gid!=egid -F egid=0 -F key=execpriv
+-a always,exit -F arch=b32 -S execve -C uid!=euid -F euid=0 -F key=execpriv
+-a always,exit -F arch=b32 -S execve -C gid!=egid -F egid=0 -F key=execpriv
+
+## UBTU-24-200280..200320 account files
+-w /etc/passwd -p wa -k usergroup_modification
+-w /etc/group -p wa -k usergroup_modification
+-w /etc/shadow -p wa -k usergroup_modification
+-w /etc/gshadow -p wa -k usergroup_modification
+-w /etc/security/opasswd -p wa -k usergroup_modification
+
+## UBTU-24-200270 cron
+-w /etc/cron.d/ -p wa -k cronjobs
+-w /var/spool/cron/ -p wa -k cronjobs
+
+## UBTU-24-300029 journal
+-w /var/log/journal -p wa -k systemd_journal
+
+## UBTU-24-500010 privileged and maintenance sessions
+-w /var/log/sudo.log -p wa -k maintenance
+
+## UBTU-24-900070..900120, 900170..900240, 900270..900330 privileged commands
+{% for cmd in u24stig_audit_priv_cmds %}
+-a always,exit -F path={{ cmd.path }} -F perm=x -F auid>=1000 -F auid!=unset -k {{ cmd.key }}
+{% endfor %}
+
+## UBTU-24-900090 mount syscall
+-a always,exit -F arch=b32 -S mount -F auid>=1000 -F auid!=unset -k privileged-mount
+-a always,exit -F arch=b64 -S mount -F auid>=1000 -F auid!=unset -k privileged-mount
+
+## UBTU-24-900130 extended attributes
+{% for arch in ['b32', 'b64'] %}
+-a always,exit -F arch={{ arch }} -S setxattr,fsetxattr,lsetxattr,removexattr,fremovexattr,lremovexattr -F auid>=1000 -F auid!=unset -k perm_mod
+-a always,exit -F arch={{ arch }} -S setxattr,fsetxattr,lsetxattr,removexattr,fremovexattr,lremovexattr -F auid=0 -k perm_mod
+{% endfor %}
+
+## UBTU-24-900140 / 900150 ownership and permission changes
+{% for arch in ['b32', 'b64'] %}
+-a always,exit -F arch={{ arch }} -S chown,fchown,fchownat,lchown -F auid>=1000 -F auid!=unset -k perm_chng
+-a always,exit -F arch={{ arch }} -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_chng
+{% endfor %}
+
+## UBTU-24-900160 unsuccessful file access
+{% for arch in ['b32', 'b64'] %}
+{% for code in ['EPERM', 'EACCES'] %}
+-a always,exit -F arch={{ arch }} -S creat,open,openat,open_by_handle_at,truncate,ftruncate -F exit=-{{ code }} -F auid>=1000 -F auid!=unset -k perm_access
+{% endfor %}
+{% endfor %}
+
+## UBTU-24-900250 / 900260 / 900590..900610 logon records
+-w /var/log/faillog -p wa -k logins
+-w /var/log/lastlog -p wa -k logins
+-w /var/run/faillock -p wa -k logins
+-w /var/log/wtmp -p wa -k logins
+-w /var/run/utmp -p wa -k logins
+-w /var/log/btmp -p wa -k logins
+
+## UBTU-24-900340 / 900350 kernel modules
+{% for arch in ['b32', 'b64'] %}
+-a always,exit -F arch={{ arch }} -S init_module,finit_module -F auid>=1000 -F auid!=unset -k module_chng
+-a always,exit -F arch={{ arch }} -S delete_module -F auid>=1000 -F auid!=unset -k module_chng
+{% endfor %}
+
+## UBTU-24-900510 / 900520 sudoers
+-w /etc/sudoers -p wa -k privilege_modification
+-w /etc/sudoers.d -p wa -k privilege_modification
+
+## UBTU-24-900540 deletions
+{% for arch in ['b32', 'b64'] %}
+-a always,exit -F arch={{ arch }} -S unlink,unlinkat,rename,renameat,rmdir -F auid>=1000 -F auid!=unset -k delete
+{% endfor %}
+
+## UBTU-24-900730..900750 module and disk tools
+-w /usr/sbin/modprobe -p x -k modules
+-w /usr/bin/kmod -p x -k modules
+-w /usr/sbin/fdisk -p x -k fdisk

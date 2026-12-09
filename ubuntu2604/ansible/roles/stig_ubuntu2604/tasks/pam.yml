@@ -1,0 +1,96 @@
+---
+# Ubuntu-native approach (same as ComplianceAsCode): never edit
+# /etc/pam.d/common-* directly; add profiles under /usr/share/pam-configs
+# and let pam-auth-update build the stack.
+
+# Set in pwquality.conf itself: STIG checks read that file, not conf.d.
+- name: pwquality settings (UBTU-24-300014/300016, 400260-400330)
+  ansible.builtin.lineinfile:
+    path: /etc/security/pwquality.conf
+    regexp: '^\s*#?\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ stig_pwquality | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: faillock settings (UBTU-24-200610)
+  ansible.builtin.copy:
+    dest: /etc/security/faillock.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      dir = /var/run/faillock
+      deny = {{ stig_faillock.deny }}
+      fail_interval = {{ stig_faillock.fail_interval }}
+      unlock_time = {{ stig_faillock.unlock_time }}
+      {% if stig_faillock.audit %}audit{% endif %}
+
+      {% if stig_faillock.silent %}silent{% endif %}
+
+- name: Read the distro pam_unix profile
+  ansible.builtin.slurp:
+    src: /usr/share/pam-configs/unix
+  register: stig_pam_unix_src
+
+- name: Write STIG pam_unix profile (no nullok, sha512, rounds) (UBTU-24-300028, 400220)
+  ansible.builtin.copy:
+    dest: /usr/share/pam-configs/stig_unix
+    owner: root
+    group: root
+    mode: "0644"
+    content: >-
+      {{ stig_pam_unix_src.content | b64decode
+         | regex_replace('(?m)^Name: .*$', 'Name: Unix authentication (stig_ubuntu2604)\nConflicts: unix')
+         | regex_replace('(?m)^Priority: .*$', 'Priority: 257')
+         | regex_replace('[ \t]+nullok\b', '')
+         | regex_replace('[ \t]+(yescrypt|sha512|md5|bigcrypt|sha256|blowfish|gost_yescrypt)\b', '')
+         | regex_replace('[ \t]+rounds=[0-9]+', '')
+         | regex_replace('(?m)^([ \t]+.*pam_unix\.so\b.*\bobscure\b.*?)[ \t]*$', '\1 sha512 rounds=' ~ stig_pam_unix_rounds) }}
+  register: stig_pam_unix_profile
+
+- name: Write faillock profiles
+  ansible.builtin.copy:
+    src: "pam-configs-{{ item }}"
+    dest: "/usr/share/pam-configs/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [stig_faillock, stig_faillock_notify]
+  register: stig_pam_faillock_profiles
+
+- name: Write faildelay profile (UBTU-24-300017)
+  ansible.builtin.template:
+    src: pam-configs-stig_faildelay.j2
+    dest: /usr/share/pam-configs/stig_faildelay
+    owner: root
+    group: root
+    mode: "0644"
+  register: stig_pam_faildelay_profile
+
+- name: Check which profiles are active
+  ansible.builtin.command: grep -c 'pam_faillock.so authfail' /etc/pam.d/common-auth
+  register: stig_pam_active
+  changed_when: false
+  failed_when: false
+
+- name: Rebuild the PAM stack with pam-auth-update
+  ansible.builtin.command: >-
+    pam-auth-update --package --enable stig_unix stig_faillock stig_faillock_notify stig_faildelay
+    --disable unix
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  when: >-
+    stig_pam_unix_profile.changed or stig_pam_faillock_profiles.changed or
+    stig_pam_faildelay_profile.changed or (stig_pam_active.stdout | default('0') | int) == 0
+
+- name: Verify no nullok remains in common-auth / common-password
+  ansible.builtin.command: grep -lE 'pam_unix\.so.*\bnullok\b' /etc/pam.d/common-auth /etc/pam.d/common-password
+  register: stig_nullok
+  changed_when: false
+  failed_when: stig_nullok.rc == 0

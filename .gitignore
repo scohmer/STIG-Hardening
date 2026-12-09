@@ -1,0 +1,16 @@
+# Site secrets and local-only files (never commit these)
+**/build.env
+**/vault.yml
+**/*.vault.yml
+**/inventory/hosts.ini
+**/inventory/hosts.yml
+
+# Build outputs and downloaded content
+*.iso
+**/reports/*
+!**/reports/README.txt
+**/logs/*
+!**/.gitkeep
+*.retry
+offline-bundle*/
+*.tar.gz

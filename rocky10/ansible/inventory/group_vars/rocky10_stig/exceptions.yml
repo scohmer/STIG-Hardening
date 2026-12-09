@@ -1,0 +1,33 @@
+---
+# STIG findings you choose NOT to remediate on these hosts.
+#
+# Every entry should carry a reason and, for the ISSM, the STIG ID it maps to.
+# Two kinds of switches exist in the role's defaults/main.yml:
+#   * rule switches, e.g.  sssd_enable_smartcards: false
+#   * STIG-ID switches, e.g. DISA_STIG_RHEL_10_200630: false (every task for that ID)
+# Turning a switch off here does not hide the finding from the OpenSCAP scan;
+# record it in your POA&M.
+#
+# ---- Accepted exceptions --------------------------------------------------------
+# V-280935 (encrypt data at rest on local partitions): not remediated.
+#   Site decision 2026-12-09: Rocky 10 hosts are built without LUKS. This is an
+#   install-time control, so there is no role switch to turn off; the scan will
+#   report the finding. Record it in the POA&M with your compensating controls
+#   (physical security of the facility, encrypted SAN/hypervisor storage, ...).
+
+# Candidates that commonly need a decision:
+
+# No central log server yet: forwarding config is harmless but TLS (omfwd) needs
+# a CA and certificates on every host.
+# rsyslog_omfwd_tls: false            # reason:
+
+# No CAC / smart card infrastructure on this network.
+# install_smartcard_packages: false   # reason:
+# sssd_enable_smartcards: false       # reason:
+
+# Host needs a desktop (STIG V-280950 says gdm must not be installed).
+# package_gdm_removed: false          # reason:
+
+# USBGuard policy is generated from devices plugged in during the run. On
+# hardware where keyboards/HSMs are hot-plugged later, review before enabling.
+# usbguard_generate_policy: false     # reason:

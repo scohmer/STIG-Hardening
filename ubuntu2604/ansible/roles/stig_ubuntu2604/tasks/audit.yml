@@ -1,0 +1,154 @@
+---
+- name: Enable auditd (UBTU-24-100410)
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+    state: started
+
+- name: auditd.conf settings (UBTU-24-900960, 900980)
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '^\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+  loop:
+    - {key: space_left, value: "{{ stig_auditd_space_left }}"}
+    - {key: space_left_action, value: "{{ stig_auditd_space_left_action }}"}
+    - {key: admin_space_left_action, value: "{{ stig_auditd_admin_space_left_action }}"}
+    - {key: disk_full_action, value: "{{ stig_auditd_disk_full_action }}"}
+    - {key: disk_error_action, value: "{{ stig_auditd_disk_error_action }}"}
+    - {key: action_mail_acct, value: "{{ stig_auditd_action_mail_acct }}"}
+    - {key: log_group, value: root}
+  loop_control:
+    label: "{{ item.key }}"
+  notify: restart auditd
+
+# Privileged commands. On 26.04 several are symlinks or alternatives
+# (sudo -> sudo-rs or sudo.ws, coreutils -> uutils multicall), so the
+# rules cover both the path users type and the real executable.
+- name: Resolve privileged command paths
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    follow: true
+    get_checksum: false
+  loop: "{{ stig_audit_commands }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: stig_cmd_stat
+
+- name: Realpaths of privileged commands
+  ansible.builtin.command: realpath -e {{ item.item.path }}
+  loop: "{{ stig_cmd_stat.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  register: stig_cmd_real
+  changed_when: false
+
+- name: Check which login-record files exist (wtmpdb/lastlog2 on 26.04)
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    get_checksum: false
+  loop: "{{ stig_audit_watches }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: stig_watch_stat
+
+- name: Check the kernel and auditctl know fchmodat2 (newer than the 24.04 STIG)
+  ansible.builtin.command: ausyscall x86_64 fchmodat2
+  register: stig_fchmodat2
+  changed_when: false
+  failed_when: false
+
+- name: Audit rules (UBTU-24-2002xx, 200580, 300029, 500010, 9xxxxx)
+  ansible.builtin.template:
+    src: stig.rules.j2
+    dest: /etc/audit/rules.d/50-stig.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: load audit rules
+
+- name: Immutable audit configuration (UBTU-24-909000)
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/99-finalize.rules
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      ## Managed by Ansible (stig_ubuntu2604). Must be last.
+      -e 2
+  when: stig_audit_immutable | bool
+  notify: load audit rules
+
+- name: Remote audit offload via audisp-remote (UBTU-24-100450)
+  when: stig_audit_remote_server | length > 0
+  block:
+    - name: audisp-remote target
+      ansible.builtin.lineinfile:
+        path: /etc/audit/audisp-remote.conf
+        regexp: '^\s*{{ item.key }}\s*='
+        line: "{{ item.key }} = {{ item.value }}"
+      loop:
+        - {key: remote_server, value: "{{ stig_audit_remote_server }}"}
+        - {key: port, value: "{{ stig_audit_remote_port }}"}
+      notify: restart auditd
+    - name: Activate audisp-remote plugin
+      ansible.builtin.lineinfile:
+        path: /etc/audit/plugins.d/au-remote.conf
+        regexp: '^\s*active\s*='
+        line: active = yes
+      notify: restart auditd
+
+- name: Record missing audit offload
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-100450 no remote audit server (stig_audit_remote_server)'] }}"
+  when: stig_audit_remote_server | length == 0 and not (stig_audit_offload_cron | bool)
+
+- name: Weekly audit log offload for standalone systems (UBTU-24-900950)
+  ansible.builtin.copy:
+    dest: /etc/cron.weekly/audit-offload
+    owner: root
+    group: root
+    mode: "0700"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (stig_ubuntu2604)
+      rsync -a /var/log/audit/ {{ stig_audit_offload_dest }}
+  when: stig_audit_offload_cron | bool and stig_audit_offload_dest | length > 0
+
+- name: Audit config files 0640 root:root (UBTU-24-900040/900050/900060)
+  ansible.builtin.shell: >-
+    find /etc/audit -type f \( -perm /0137 -o ! -user root -o ! -group root \) -print
+    -exec chmod u-x,g-wx,o-rwx {} + -exec chown root:root {} +
+  register: stig_auditcfg
+  changed_when: stig_auditcfg.stdout | length > 0
+
+- name: Audit log dir and files (UBTU-24-901300/901310/901350/901380)
+  ansible.builtin.shell: |
+    d=/var/log/audit
+    chown root:root "$d"; chmod 0750 "$d"
+    find "$d" -type f \( -perm /0177 -o ! -user root -o ! -group root \) -print \
+      -exec chmod 0600 {} + -exec chown root:root {} +
+  register: stig_auditlog
+  changed_when: stig_auditlog.stdout | length > 0
+
+- name: Audit tools 0755 root:root (UBTU-24-901230/901240/901250)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ stig_audit_tools }}"
+  failed_when: false
+
+- name: Audit partition size check (UBTU-24-900920)
+  ansible.builtin.shell: >-
+    df -P --block-size=1G /var/log/audit | awk 'NR==2 {print $2" "$6}'
+  register: stig_audit_part
+  changed_when: false
+
+- name: Record undersized or shared audit storage
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-900920 /var/log/audit is not its own filesystem of >= 10G: ' ~ stig_audit_part.stdout] }}"
+  when: >-
+    (stig_audit_part.stdout.split(' ')[1] | default('')) != '/var/log/audit' or
+    (stig_audit_part.stdout.split(' ')[0] | default('0') | int) < 9

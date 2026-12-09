@@ -1,0 +1,98 @@
+---
+# 26.04 uses sudo-rs for /usr/bin/sudo via the "sudo" alternative.
+# Classic sudo is /usr/bin/sudo.ws from the "sudo" package.
+- name: Make sure classic sudo is installed when selected
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+  when: stig_sudo_provider == 'sudo.ws'
+
+- name: Read current sudo alternative
+  ansible.builtin.command: update-alternatives --query sudo
+  register: stig_sudo_alt
+  changed_when: false
+  failed_when: false
+
+- name: Set the sudo alternative
+  ansible.builtin.command: >-
+    update-alternatives --set sudo
+    {{ '/usr/bin/sudo.ws' if stig_sudo_provider == 'sudo.ws' else '/usr/lib/cargo/bin/sudo' }}
+  when:
+    - stig_sudo_alt.rc == 0
+    - >-
+      ('Value: ' ~ ('/usr/bin/sudo.ws' if stig_sudo_provider == 'sudo.ws' else '/usr/lib/cargo/bin/sudo'))
+      not in stig_sudo_alt.stdout
+
+- name: sudo defaults (UBTU-24-500010 logfile, UBTU-24-300021 re-authentication)
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/00-stig
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      Defaults logfile=/var/log/sudo.log
+      Defaults timestamp_timeout=0
+      Defaults use_pty
+
+- name: Create sudo.log so it can be audited (UBTU-24-500010)
+  ansible.builtin.file:
+    path: /var/log/sudo.log
+    state: touch
+    owner: root
+    group: root
+    mode: "0600"
+    modification_time: preserve
+    access_time: preserve
+
+- name: Find NOPASSWD or !authenticate in sudoers (UBTU-24-300020/300021)
+  ansible.builtin.shell: grep -rlE '^[^#].*(NOPASSWD|!authenticate)' /etc/sudoers /etc/sudoers.d/ || true
+  register: stig_sudo_nopw
+  changed_when: false
+
+- name: Remove NOPASSWD and !authenticate
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '(NOPASSWD:\s*|,?\s*!authenticate)'
+    replace: ''
+    validate: /usr/sbin/visudo -cf %s
+  loop: "{{ stig_sudo_nopw.stdout_lines }}"
+
+- name: Find sudoers rules granting ALL to ALL (UBTU-24-300019)
+  ansible.builtin.shell: grep -rnE '^\s*ALL\s+ALL\s*=\s*\(ALL(:ALL)?\)\s*ALL' /etc/sudoers /etc/sudoers.d/ || true
+  register: stig_sudo_allall
+  changed_when: false
+
+- name: Record ALL=(ALL) ALL rules as findings
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-300019 sudoers grants ALL to ALL: ' ~ item] }}"
+  loop: "{{ stig_sudo_allall.stdout_lines }}"
+
+- name: Read sudo group members (UBTU-24-600130)
+  ansible.builtin.getent:
+    database: group
+    key: sudo
+
+- name: Compute unexpected sudo group members
+  ansible.builtin.set_fact:
+    stig_sudo_extra: >-
+      {{ (ansible_facts.getent_group['sudo'][2] | default('')).split(',')
+         | reject('equalto', '') | difference(stig_sudo_group_allowed) }}
+
+- name: Remove unexpected sudo group members
+  ansible.builtin.command: gpasswd -d {{ item }} sudo
+  loop: "{{ stig_sudo_extra }}"
+  when: stig_sudo_group_enforce | bool
+
+- name: Record unexpected sudo group members
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-600130 sudo group has unlisted members: ' ~ (stig_sudo_extra | join(','))] }}"
+  when:
+    - stig_sudo_extra | length > 0
+    - not (stig_sudo_group_enforce | bool)
+
+- name: Note missing sudo.log with sudo-rs
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-500010 sudo-rs ignores Defaults logfile; /var/log/sudo.log will stay empty'] }}"
+  when: stig_sudo_provider == 'sudo-rs'

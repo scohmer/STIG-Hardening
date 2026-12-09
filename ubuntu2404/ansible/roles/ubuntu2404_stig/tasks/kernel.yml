@@ -1,0 +1,73 @@
+---
+- name: UBTU-24-600140 600190 700310 | Kernel parameters
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-stig.conf
+    sysctl_set: true
+    state: present
+    reload: true
+  loop: "{{ u24stig_sysctl | dict2items }}"
+  vars:
+    u24stig_sysctl:
+      kernel.dmesg_restrict: 1          # UBTU-24-600140
+      net.ipv4.tcp_syncookies: 1        # UBTU-24-600190
+      kernel.randomize_va_space: 2      # UBTU-24-700310
+
+- name: UBTU-24-300039 | Disable USB mass storage
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/stig-usb-storage.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-300039.
+      install usb-storage /bin/false
+      blacklist usb-storage
+
+- name: UBTU-24-300026 | Mask Ctrl-Alt-Del reboot
+  ansible.builtin.systemd_service:
+    name: ctrl-alt-del.target
+    masked: true
+    daemon_reload: true
+
+- name: UBTU-24-600070 | Disable kdump if installed
+  ansible.builtin.systemd_service:
+    name: kdump-tools
+    enabled: false
+    state: stopped
+  when: "'kdump-tools' in ansible_facts.packages"
+
+- name: UBTU-24-600230 | Find wireless interfaces
+  ansible.builtin.find:
+    paths: /sys/class/net
+    file_type: any
+    patterns: "*"
+    recurse: false
+  register: u24stig_netdevs
+
+- name: UBTU-24-600230 | Check each interface for wireless
+  ansible.builtin.stat:
+    path: "{{ item.path }}/wireless"
+  loop: "{{ u24stig_netdevs.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: u24stig_wireless
+
+- name: UBTU-24-600230 | Bring wireless interfaces down
+  ansible.builtin.command: "ip link set {{ item.item.path | basename }} down"
+  loop: "{{ u24stig_wireless.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+  changed_when: true
+
+- name: UBTU-24-700300 | Check NX (XD) protection is active
+  ansible.builtin.command: grep -qw nx /proc/cpuinfo
+  register: u24stig_nx
+  changed_when: false
+  failed_when: false
+
+- name: UBTU-24-700300 | Warn when NX is not enabled in firmware
+  ansible.builtin.debug:
+    msg: "NX/XD is not reported by the CPU. Enable it in BIOS/UEFI (UBTU-24-700300)."
+  when: u24stig_nx.rc != 0

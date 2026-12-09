@@ -1,0 +1,6 @@
+---
+# The role uses only ansible.builtin modules, so a disconnected controller needs
+# nothing beyond ansible-core (>= 2.16). Add collections here if you extend it;
+# scripts/stage-offline.sh vendors whatever is listed into ./collections.
+collections: []
+roles: []

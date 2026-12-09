@@ -1,0 +1,41 @@
+---
+- name: Record FIPS as open (UBTU-24-600030, CAT I)
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-600030 (CAT I) FIPS mode not enabled: needs Ubuntu Pro FIPS packages'] }}"
+  when: not (stig_fips_enable | bool)
+
+- name: Check for encrypted storage (UBTU-24-600090)
+  ansible.builtin.shell: lsblk -no TYPE | grep -qx crypt
+  register: stig_crypt
+  changed_when: false
+  failed_when: false
+
+- name: Record unencrypted storage
+  ansible.builtin.set_fact:
+    stig_open_findings: >-
+      {{ stig_open_findings + ['UBTU-24-600090 no LUKS volume: documented site exception (no disk encryption); autoinstall-luks.yaml available'] }}
+  when: stig_crypt.rc != 0
+
+- name: Always-manual items
+  ansible.builtin.set_fact:
+    stig_open_findings: >-
+      {{ stig_open_findings + [
+        'UBTU-24-200250 emergency accounts: expire with "chage -E" when created (procedural)',
+        'UBTU-24-700400 vendor-supported release: no DISA STIG for 26.04 yet; this build follows the 24.04 STIG',
+        'Reboot required for audit=1, audit rule immutability and GRUB changes to take effect'] }}
+
+- name: Write the open findings to the host
+  ansible.builtin.copy:
+    dest: /root/stig-open-findings.txt
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # stig_ubuntu2604 open findings from the last playbook run
+      {% for f in stig_open_findings %}
+      - {{ f }}
+      {% endfor %}
+
+- name: Open findings and follow-ups
+  ansible.builtin.debug:
+    var: stig_open_findings

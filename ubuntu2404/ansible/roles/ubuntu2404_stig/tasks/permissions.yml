@@ -1,0 +1,38 @@
+---
+# Library and command file ownership and modes. Each task prints what it changed.
+- name: UBTU-24-300006 300007 300008 300009 300010 | Library files and directories
+  ansible.builtin.shell: |
+    set -e
+    L="/lib /lib32 /lib64 /usr/lib /usr/lib32 /usr/lib64"
+    L=$(for p in $L; do [ -e "$p" ] && [ ! -L "$p" ] && echo "$p"; done)
+    find $L -xdev -type f -perm /022 -print -exec chmod go-w {} +
+    find $L -xdev -type f ! -user root -print -exec chown root {} +
+    find $L -xdev -type d ! -user root -print -exec chown root {} +
+    find $L -xdev -type f -gid +999 -print -exec chgrp root {} +
+    find $L -xdev -type d ! -group root -print -exec chgrp root {} +
+  register: u24stig_lib_perms
+  changed_when: u24stig_lib_perms.stdout | length > 0
+
+- name: UBTU-24-300011 300012 300013 901260 901270 901280 | System commands and their directories
+  ansible.builtin.shell: |
+    set -e
+    B="/bin /sbin /usr/bin /usr/sbin /usr/local/bin /usr/local/sbin"
+    B=$(for p in $B; do [ -e "$p" ] && [ ! -L "$p" ] && echo "$p"; done)
+    find $B -xdev -perm /022 ! -type l -print -exec chmod go-w {} +
+    find $B -xdev -type f -uid +999 -print -exec chown root {} +
+    find $B -xdev -type f -gid +999 -print -exec chgrp root {} +
+    find $B -maxdepth 0 -type d ! -user root -print -exec chown root {} +
+    find $B -maxdepth 0 -type d ! -group root -print -exec chgrp root {} +
+  register: u24stig_bin_perms
+  changed_when: u24stig_bin_perms.stdout | length > 0
+
+- name: UBTU-24-600150 | Sticky bit on world-writable directories
+  ansible.builtin.shell: |
+    set -eo pipefail
+    for fs in $(df --local -P | awk 'NR>1 {print $6}'); do
+      find "$fs" -xdev -type d -perm -0002 ! -perm -1000 -print -exec chmod a+t {} +
+    done
+  args:
+    executable: /bin/bash
+  register: u24stig_sticky
+  changed_when: u24stig_sticky.stdout | length > 0

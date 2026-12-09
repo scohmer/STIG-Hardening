@@ -1,0 +1,15 @@
+# Managed by Ansible (offline_repos). Disconnected build: local sources only.
+{% set path = '' if offline_repos_mode == 'dvd' else '/x86_64/os' %}
+[local-baseos]
+name=Local Rocky 9 BaseOS
+baseurl={{ offline_repos_base }}/BaseOS{{ path }}/
+enabled=1
+gpgcheck=1
+gpgkey={{ offline_repos_gpgkey }}
+
+[local-appstream]
+name=Local Rocky 9 AppStream
+baseurl={{ offline_repos_base }}/AppStream{{ path }}/
+enabled=1
+gpgcheck=1
+gpgkey={{ offline_repos_gpgkey }}

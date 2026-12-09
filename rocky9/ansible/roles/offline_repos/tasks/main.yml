@@ -1,0 +1,47 @@
+---
+- name: Find existing repo files
+  ansible.builtin.find:
+    paths: /etc/yum.repos.d
+    patterns: "*.repo"
+    excludes: "local-rocky9.repo"
+  register: offline_repos_existing
+  when: offline_repos_disable_others | bool
+
+- name: Disable internet-facing repos
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '^enabled\s*=\s*1'
+    replace: 'enabled=0'
+  loop: "{{ offline_repos_existing.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: offline_repos_disable_others | bool
+
+- name: Mount the Rocky 9 DVD ISO (dvd mode)
+  ansible.posix.mount:
+    path: "{{ offline_repos_dvd_mount }}"
+    src: "{{ offline_repos_dvd_iso }}"
+    fstype: iso9660
+    opts: ro,loop,nodev,nosuid,noexec
+    state: ephemeral
+  when:
+    - offline_repos_mode == 'dvd'
+    - offline_repos_dvd_iso | length > 0
+
+- name: Set repo base URL
+  ansible.builtin.set_fact:
+    offline_repos_base: >-
+      {{ ('file://' ~ offline_repos_dvd_mount) if offline_repos_mode == 'dvd'
+         else offline_repos_mirror_base }}
+
+- name: Write local repo definitions
+  ansible.builtin.template:
+    src: local-rocky9.repo.j2
+    dest: /etc/yum.repos.d/local-rocky9.repo
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Refresh dnf metadata from local repos
+  ansible.builtin.command: dnf -q makecache --refresh
+  changed_when: false

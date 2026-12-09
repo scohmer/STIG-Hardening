@@ -1,0 +1,29 @@
+---
+- name: UBTU-24-600060 | Trust only DoD CAs (when enabled)
+  when: u24stig_dod_pki_only | bool
+  block:
+    - name: UBTU-24-600060 | Copy DoD CA certificates (.crt, PEM)
+      ansible.builtin.copy:
+        src: "{{ u24stig_dod_ca_dir }}/"
+        dest: /usr/local/share/ca-certificates/dod/
+        owner: root
+        group: root
+        mode: u=rwX,go=rX
+
+    - name: UBTU-24-600060 | Deactivate every bundled CA
+      ansible.builtin.replace:
+        path: /etc/ca-certificates.conf
+        regexp: '^([^!#\s].*)$'
+        replace: '!\1'
+      register: u24stig_ca_conf
+
+    - name: UBTU-24-600060 | Rebuild trust store
+      ansible.builtin.command: update-ca-certificates --fresh
+      changed_when: true
+
+- name: UBTU-24-400020 400060 400340-400380 100660 | Smart card and SSSD are site-specific
+  ansible.builtin.debug:
+    msg: >-
+      Packages for PIV/CAC (opensc-pkcs11, libpam-pkcs11, sssd) are installed, but
+      pam_pkcs11.conf, sssd.conf and the OCSP/CRL settings depend on your PKI and directory.
+      These findings stay open until configured.

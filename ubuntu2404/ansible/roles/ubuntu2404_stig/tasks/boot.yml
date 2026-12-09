@@ -1,0 +1,48 @@
+---
+- name: UBTU-24-102010 | Audit processes that start before auditd (GRUB kernel args)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/99-stig.cfg
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-102010.
+      GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX {{ u24stig_grub_cmdline_extra }}"
+      # Recovery entries would bypass the GRUB password; remove them.
+      GRUB_DISABLE_RECOVERY="true"
+  notify:
+    - Update GRUB
+    - Flag reboot
+
+- name: UBTU-24-102000 | Set GRUB superuser and password
+  ansible.builtin.copy:
+    dest: /etc/grub.d/01_stig_password
+    owner: root
+    group: root
+    mode: "0700"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-102000.
+      cat <<'GRUBEOF'
+      set superusers="{{ u24stig_grub_superuser }}"
+      password_pbkdf2 {{ u24stig_grub_superuser }} {{ u24stig_grub_password_pbkdf2 }}
+      GRUBEOF
+  when: u24stig_grub_password_pbkdf2 | length > 0
+  notify: Update GRUB
+
+# With a superuser set, Ubuntu would demand the password for every normal boot.
+# Mark the normal entries unrestricted: booting needs no password, but editing
+# entries or the GRUB shell (single-user/maintenance) does. GUESS: matches DISA intent;
+# confirm against your assessor's reading of UBTU-24-102000.
+- name: UBTU-24-102000 | Let normal boot entries run without the GRUB password
+  ansible.builtin.replace:
+    path: /etc/grub.d/10_linux
+    regexp: '^CLASS="--class gnu-linux --class gnu --class os"$'
+    replace: 'CLASS="--class gnu-linux --class gnu --class os --unrestricted"'
+  when: u24stig_grub_password_pbkdf2 | length > 0
+  notify: Update GRUB
+
+- name: UBTU-24-102000 | Note when GRUB password is not set
+  ansible.builtin.debug:
+    msg: "u24stig_grub_password_pbkdf2 is empty, so UBTU-24-102000 stays open. Generate one with grub-mkpasswd-pbkdf2."
+  when: u24stig_grub_password_pbkdf2 | length == 0

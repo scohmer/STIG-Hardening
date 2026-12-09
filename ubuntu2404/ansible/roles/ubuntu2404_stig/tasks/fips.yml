@@ -1,0 +1,26 @@
+---
+# UBTU-24-600030 needs the FIPS-certified packages from Ubuntu Pro (fips-updates).
+# In a disconnected network the machine must be attached to a Pro contract
+# served by an on-premises contracts server, with the fips-updates repository mirrored.
+- name: UBTU-24-600030 | Check Ubuntu Pro client is present
+  ansible.builtin.command: pro status --format json
+  register: u24stig_pro_status
+  changed_when: false
+  failed_when: false
+
+- name: UBTU-24-600030 | Require an attached Pro subscription
+  ansible.builtin.assert:
+    that:
+      - u24stig_pro_status.rc == 0
+      - (u24stig_pro_status.stdout | from_json).attached | bool
+    fail_msg: "FIPS needs Ubuntu Pro. Attach the machine (pro attach) or set u24stig_enable_fips: false."
+
+- name: UBTU-24-600030 | Enable fips-updates
+  ansible.builtin.command: pro enable fips-updates --assume-yes
+  register: u24stig_fips_enable
+  changed_when: "'already enabled' not in u24stig_fips_enable.stdout"
+  notify: Flag reboot
+
+- name: UBTU-24-600030 | Kernel must report FIPS mode after reboot
+  ansible.builtin.debug:
+    msg: "After reboot, /proc/sys/crypto/fips_enabled must read 1."

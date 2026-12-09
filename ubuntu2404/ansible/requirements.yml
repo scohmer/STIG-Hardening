@@ -1,0 +1,9 @@
+---
+# Collections the role uses. Stage them on a connected machine with
+#   ansible-galaxy collection download -r requirements.yml -p ../bundle/collections
+# then install offline (see README).
+collections:
+  - name: ansible.posix
+    version: ">=1.5.4"
+  - name: community.general
+    version: ">=8.3.0"

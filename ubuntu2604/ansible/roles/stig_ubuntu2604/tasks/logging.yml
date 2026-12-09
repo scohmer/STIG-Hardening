@@ -1,0 +1,87 @@
+---
+- name: Enable rsyslog (UBTU-24-100200)
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    enabled: true
+    state: started
+
+- name: Log remote access methods (UBTU-24-200090)
+  ansible.builtin.copy:
+    dest: /etc/rsyslog.d/50-stig.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      auth.*,authpriv.* /var/log/secure
+      daemon.* /var/log/messages
+      {% if stig_rsyslog_remote | length > 0 %}
+      *.* {{ stig_rsyslog_remote }}
+      {% endif %}
+  notify: restart rsyslog
+
+- name: /var/log ownership and mode (UBTU-24-700100/700110/700120)
+  ansible.builtin.file:
+    path: /var/log
+    owner: root
+    group: syslog
+    mode: "0755"
+
+- name: /var/log/syslog ownership and mode (UBTU-24-700130/700140/700150)
+  ansible.builtin.file:
+    path: /var/log/syslog
+    owner: syslog
+    group: adm
+    mode: "0640"
+    state: touch
+    modification_time: preserve
+    access_time: preserve
+
+- name: Tighten files in /var/log (UBTU-24-700010)
+  ansible.builtin.shell: |
+    find /var/log -xdev -type f -perm /0137 \
+      ! -name 'wtmp' ! -name 'btmp' ! -name 'lastlog' ! -name '*.journal' ! -name '*.journal~' \
+      -print -exec chmod u-x,g-wx,o-rwx {} +
+  register: stig_varlog_perms
+  changed_when: stig_varlog_perms.stdout | length > 0
+
+- name: Journal directories owned root:systemd-journal 2750 (UBTU-24-700020/700060/700080)
+  ansible.builtin.shell: |
+    for d in /run/log/journal /var/log/journal; do
+      [ -d "$d" ] || continue
+      find "$d" -type d \( ! -user root -o ! -group systemd-journal -o -perm /0027 \) -print \
+        -exec chown root:systemd-journal {} + -exec chmod 2750 {} +
+    done
+  register: stig_journal_dirs
+  changed_when: stig_journal_dirs.stdout | length > 0
+
+- name: Journal files owned root:systemd-journal 0640 (UBTU-24-700020/700070/700090)
+  ansible.builtin.shell: |
+    for d in /run/log/journal /var/log/journal; do
+      [ -d "$d" ] || continue
+      find "$d" -type f -name '*.journal*' \( ! -user root -o ! -group systemd-journal -o -perm /0137 \) -print \
+        -exec chown root:systemd-journal {} + -exec chmod 0640 {} +
+    done
+  register: stig_journal_files
+  changed_when: stig_journal_files.stdout | length > 0
+
+- name: journalctl owned root:root mode 0740 (UBTU-24-700030/700040/700050)
+  ansible.builtin.file:
+    path: /usr/bin/journalctl
+    owner: root
+    group: root
+    mode: "0740"
+
+- name: Keep journal permissions after systemd-tmpfiles runs
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/stig-journal.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      z /run/log/journal 2750 root systemd-journal - -
+      Z /run/log/journal/%m ~2750 root systemd-journal - -
+      z /var/log/journal 2750 root systemd-journal - -
+      z /var/log/journal/%m 2750 root systemd-journal - -
+      z /var/log/journal/%m/system.journal 0640 root systemd-journal - -

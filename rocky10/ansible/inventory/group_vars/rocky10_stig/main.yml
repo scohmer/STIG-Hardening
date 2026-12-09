@@ -1,0 +1,41 @@
+---
+# Site settings for Rocky 10 STIG hosts. Values marked GUESS need your input.
+
+# ---- Disconnected repos (site_prereqs) --------------------------------------
+site_repo_baseurl: "http://repo.example.local/rocky/10"   # GUESS: your mirror
+site_disable_vendor_repos: true
+
+# ---- FIPS --------------------------------------------------------------------
+# FIPS can only be turned on at install. The play stops if a host is not in
+# FIPS mode unless you set this to true (lab use only).
+site_allow_nonfips: false
+
+# ---- GRUB ----------------------------------------------------------------------
+# STIG V-281167: GRUB superuser must not be "root". The password itself was
+# set by the kickstart; this only renames the superuser.
+site_grub_superuser: "bootadmin"                           # GUESS
+
+# ---- LUKS auto-unlock ----------------------------------------------------------
+# Site default: disks are NOT encrypted (Sean, 2026-12-09), so this stays false.
+# Only relevant if an image is built with LUKS_PASSPHRASE set.
+# false = type the LUKS passphrase at the console on every boot.
+# true  = bind the LUKS volume to the TPM2 chip with clevis (no network needed).
+site_luks_tpm2_unlock: false
+site_luks_passphrase: "{{ vault_luks_passphrase | default('') }}"
+
+# ---- Post steps ------------------------------------------------------------------
+site_aide_reinit: true       # rebuild the AIDE baseline after hardening
+site_reboot_after: true      # reboot so kernel args, FIPS, mounts all apply
+
+# ---- Values passed to RedHatOfficial.rhel10_stig ----------------------------------
+# Full list: vendor/roles/RedHatOfficial.rhel10_stig/defaults/main.yml
+rsyslog_remote_loghost_address: "loghost.example.local"   # GUESS: central syslog
+var_multiple_time_servers: "ntp.example.local"            # GUESS: local NTP
+var_postfix_root_mail_alias: "root@localhost"             # GUESS: admin mailbox
+var_aide_scan_notification_email: "root@localhost"
+var_auditd_action_mail_acct: "root"
+# Leave login_banner_contents at the role default: it is the standard DoD
+# notice-and-consent banner the STIG checks for word-for-word.
+
+# ---- Become password (from vault.yml) -------------------------------------------
+ansible_become_password: "{{ vault_become_password }}"

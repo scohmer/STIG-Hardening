@@ -1,0 +1,19 @@
+---
+- name: UBTU-24-600160 600180 | chrony configuration
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony/chrony.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart chrony
+
+- name: UBTU-24-100700 | chrony enabled
+  ansible.builtin.systemd_service:
+    name: chrony
+    enabled: true
+    state: started
+
+- name: UBTU-24-901220 | System time zone UTC
+  community.general.timezone:
+    name: "{{ u24stig_timezone }}"

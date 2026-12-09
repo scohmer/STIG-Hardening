@@ -1,0 +1,257 @@
+---
+# stig_ubuntu2604 defaults
+# Baseline: Canonical Ubuntu 24.04 LTS STIG V1R6 applied to Ubuntu 26.04.
+# DISA has not published a 26.04 STIG. Control IDs below are UBTU-24-xxxxxx.
+
+# ---------------------------------------------------------------------------
+# Package source (disconnected)
+#   mirror: target's apt sources already point at a local mirror of
+#           resolute, resolute-updates, resolute-security (set by autoinstall
+#           or stig_apt_manage_sources below).
+#   bundle: copy the offline .deb bundle built by scripts/stage-offline.sh to
+#           the target and install from local files. No apt source needed.
+# ---------------------------------------------------------------------------
+stig_pkg_source: mirror
+stig_bundle_local_dir: "{{ playbook_dir }}/../offline/debs"   # on the controller
+stig_bundle_remote_dir: /var/cache/stig-bundle
+
+# Optionally write /etc/apt/sources.list.d/ubuntu.sources (deb822) for a local mirror.
+stig_apt_manage_sources: false
+stig_apt_mirror_uri: "http://apt-mirror.example.internal/ubuntu"
+stig_apt_suites: "resolute resolute-updates resolute-security"
+stig_apt_components: "main restricted universe"
+
+# ---------------------------------------------------------------------------
+# 26.04-specific choices
+# ---------------------------------------------------------------------------
+# 26.04 ships sudo-rs as /usr/bin/sudo. Classic sudo is kept as sudo.ws.
+#   sudo.ws : switch the "sudo" alternative to classic sudo (recommended for
+#             STIG: supports Defaults logfile= used by UBTU-24-500010, and is
+#             what assessors and the 24.04 checks expect).
+#   sudo-rs : keep the 26.04 default. UBTU-24-500010 then has no sudo.log.
+stig_sudo_provider: sudo.ws
+
+# 26.04 ships Rust uutils coreutils. LP #2138215: "mkdir -p" may create
+# directories with looser permissions when POSIX ACLs are involved.
+#   gnu    : install coreutils-from-gnu (skipped if build-essential is present,
+#            which hard-depends on the uutils variant)
+#   distro : leave the 26.04 default
+stig_coreutils_provider: gnu
+
+# ---------------------------------------------------------------------------
+# Accounts and passwords
+# ---------------------------------------------------------------------------
+stig_pass_min_days: 1            # UBTU-24-400300
+stig_pass_max_days: 60           # UBTU-24-400310
+stig_inactive_days: 35           # UBTU-24-200260
+stig_umask: "077"                # UBTU-24-300030
+stig_pwquality:                  # UBTU-24-3000xx / 4002xx-4003xx
+  ucredit: -1
+  lcredit: -1
+  dcredit: -1
+  ocredit: -1
+  difok: 8
+  minlen: 15
+  dictcheck: 1
+  enforcing: 1
+  retry: 3
+stig_pam_unix_rounds: 100000     # UBTU-24-400220
+stig_faillock:                   # UBTU-24-200610
+  deny: 3
+  fail_interval: 900
+  unlock_time: 0
+  audit: true
+  silent: true
+stig_faildelay_usec: 4000000     # UBTU-24-300017
+stig_maxlogins: 10               # UBTU-24-200000
+stig_tmout: 600                  # UBTU-24-200060
+stig_lock_root_password: true    # UBTU-24-400110
+
+# Members allowed in the sudo group (UBTU-24-600130). Others are reported.
+stig_sudo_group_allowed: [stigadmin]
+stig_sudo_group_enforce: false   # true = remove members not listed above
+
+# ---------------------------------------------------------------------------
+# SSH (UBTU-24-1008xx, 3000xx, 6000xx)
+# Values are what the ComplianceAsCode 24.04 STIG checks expect, in order.
+# OpenSSH 10.x prefers mlkem768x25519-sha256; it is not on the STIG list.
+# ---------------------------------------------------------------------------
+stig_sshd_ciphers: "aes256-ctr,aes192-ctr,aes128-ctr"
+stig_sshd_macs: "hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256"
+stig_sshd_kex: "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256"
+stig_ssh_client_ciphers: "aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes128-ctr"
+stig_ssh_client_macs: "{{ stig_sshd_macs }}"
+stig_sshd_client_alive_interval: 600
+stig_sshd_client_alive_count_max: 1
+stig_sshd_permit_root_login: "no"
+stig_sshd_password_authentication: "yes"   # set "no" once keys/PIV are in place
+stig_ssh_confirm_banner: true              # UBTU-24-200680 (interactive y/N prompt)
+
+# ---------------------------------------------------------------------------
+# Firewall (UBTU-24-100300/100310/300041/600200)
+# ---------------------------------------------------------------------------
+stig_ufw_enable: true
+stig_ufw_allow:                # rules added before ufw is enabled
+  - {port: "22", proto: tcp, limit: true}
+stig_ufw_rate_limit_ssh: true
+
+# ---------------------------------------------------------------------------
+# Time (UBTU-24-100010/100020/100700/600160/600180)
+# ---------------------------------------------------------------------------
+stig_ntp_servers:                # CHANGEME: authoritative local time sources
+  - ntp1.example.internal
+  - ntp2.example.internal
+stig_chrony_maxpoll: 16          # 2^16 s = 18.2 h, satisfies "at least every 24h"
+
+# ---------------------------------------------------------------------------
+# Audit (UBTU-24-1004xx, 2002xx, 9xxxxx)
+# ---------------------------------------------------------------------------
+stig_audit_backlog_limit: 8192
+stig_auditd_space_left: 25%
+stig_auditd_space_left_action: email
+stig_auditd_admin_space_left_action: single
+stig_auditd_disk_full_action: HALT
+stig_auditd_disk_error_action: HALT
+stig_auditd_action_mail_acct: root
+stig_audit_immutable: true         # "-e 2" (UBTU-24-909000). Rule changes then need a reboot.
+stig_audit_remote_server: ""       # UBTU-24-100450: audisp-remote target; empty = skip (open finding)
+stig_audit_remote_port: 60
+stig_audit_offload_cron: false     # UBTU-24-900950 (standalone systems)
+stig_audit_offload_dest: ""        # e.g. backup@logs.example.internal:/audit/
+
+# ---------------------------------------------------------------------------
+# Logging (UBTU-24-100200/200090)
+# ---------------------------------------------------------------------------
+stig_rsyslog_remote: ""            # e.g. "@@syslog.example.internal:514"; empty = local only
+
+# ---------------------------------------------------------------------------
+# AIDE (UBTU-24-1001xx, 909890)
+# ---------------------------------------------------------------------------
+stig_aide_init: true               # builds the database; takes several minutes
+stig_aide_mailto: root
+
+# ---------------------------------------------------------------------------
+# Boot (UBTU-24-102000/102010)
+# grub2 password: generate with "grub-mkpasswd-pbkdf2" and put the
+# grub.pbkdf2.sha512... string in an ansible-vault file. Empty = skip with a warning.
+# ---------------------------------------------------------------------------
+stig_grub_superuser: grubadmin
+stig_grub_password_pbkdf2: ""
+
+# ---------------------------------------------------------------------------
+# Kernel / devices
+# ---------------------------------------------------------------------------
+stig_disable_usb_storage: true     # UBTU-24-300039
+stig_disable_wireless: true        # UBTU-24-600230
+stig_disable_kdump: true           # UBTU-24-600070
+
+# ---------------------------------------------------------------------------
+# Smart card / PIV / SSSD (UBTU-24-1006xx, 1009xx, 4000xx, 4003xx, 600060)
+# Needs your DoD root/intermediate CA bundle. Off until certs are provided.
+# ---------------------------------------------------------------------------
+stig_smartcard_enable: false
+stig_dod_ca_bundle_src: ""         # controller path to a PEM bundle of DoD CAs
+stig_sssd_manage_conf: false       # true = template /etc/sssd/sssd.conf (needs stig_sssd_domain_conf)
+stig_sssd_domain_conf: ""          # raw [domain/...] section(s) for your directory
+
+# ---------------------------------------------------------------------------
+# GUI (only applied when gdm3 is installed)
+# ---------------------------------------------------------------------------
+stig_gui_idle_delay: 600
+stig_gui_lock_delay: 0
+
+# ---------------------------------------------------------------------------
+# FIPS (UBTU-24-600030, CAT I). Requires Ubuntu Pro FIPS packages.
+# Sean, 2026-12-09: no Pro, FIPS off. Left as an open finding.
+# ---------------------------------------------------------------------------
+stig_fips_enable: false
+
+# Remove these packages (UBTU-24-1000x0)
+stig_packages_absent:
+  - telnetd
+  - inetutils-telnetd
+  - rsh-server
+  - nfs-kernel-server
+  - ntp
+  - ntpsec
+  - systemd-timesyncd
+  - kdump-tools
+
+stig_packages_present:
+  - auditd                 # UBTU-24-100400
+  - audispd-plugins        # UBTU-24-100450
+  - aide                   # UBTU-24-100100
+  - aide-common
+  - apparmor               # UBTU-24-100500
+  - apparmor-utils
+  - libpam-pwquality       # UBTU-24-100600
+  - chrony                 # UBTU-24-100700
+  - openssh-server         # UBTU-24-100800
+  - vlock                  # UBTU-24-101000
+  - ufw                    # UBTU-24-100300
+  - rsyslog                # UBTU-24-100200
+  - opensc                 # UBTU-24-100900
+  - libpam-pkcs11          # UBTU-24-100910
+  - sssd                   # UBTU-24-100650
+  - libpam-sss
+  - libnss-sss
+  - openscap-scanner       # local verification (oscap)
+
+# Privileged commands audited with "-F perm=x" (UBTU-24-9000xx-9007xx).
+stig_audit_commands:
+  - {path: /usr/bin/su, key: privileged-priv_change}
+  - {path: /usr/bin/chfn, key: privileged-chfn}
+  - {path: /usr/bin/mount, key: privileged-mount}
+  - {path: /usr/bin/umount, key: privileged-umount}
+  - {path: /usr/bin/ssh-agent, key: privileged-ssh}
+  - {path: /usr/lib/openssh/ssh-keysign, key: privileged-ssh}
+  - {path: /usr/bin/sudo, key: priv_cmd}
+  - {path: /usr/bin/sudoedit, key: priv_cmd}
+  - {path: /usr/bin/chsh, key: priv_cmd}
+  - {path: /usr/bin/newgrp, key: priv_cmd}
+  - {path: /usr/bin/chcon, key: perm_chng}
+  - {path: /usr/sbin/apparmor_parser, key: perm_chng}
+  - {path: /usr/bin/setfacl, key: perm_chng}
+  - {path: /usr/bin/chacl, key: perm_chng}
+  - {path: /usr/bin/passwd, key: privileged-passwd}
+  - {path: /usr/sbin/unix_update, key: privileged-unix-update}
+  - {path: /usr/bin/gpasswd, key: privileged-gpasswd}
+  - {path: /usr/bin/chage, key: privileged-chage}
+  - {path: /usr/sbin/usermod, key: privileged-usermod}
+  - {path: /usr/bin/crontab, key: privileged-crontab}
+  - {path: /usr/sbin/pam_timestamp_check, key: privileged-pam_timestamp_check}
+  - {path: /usr/sbin/modprobe, key: modules}
+  - {path: /usr/bin/kmod, key: modules}
+  - {path: /usr/sbin/fdisk, key: fdisk}
+
+# File watches "-p wa". 26.04 moved login records to wtmpdb/lastlog2 (Y2038);
+# rules are written only for paths that exist on the host.
+stig_audit_watches:
+  - {path: /etc/passwd, key: usergroup_modification}
+  - {path: /etc/group, key: usergroup_modification}
+  - {path: /etc/shadow, key: usergroup_modification}
+  - {path: /etc/gshadow, key: usergroup_modification}
+  - {path: /etc/security/opasswd, key: usergroup_modification}
+  - {path: /etc/cron.d, key: cronjobs}
+  - {path: /var/spool/cron, key: cronjobs}
+  - {path: /var/log/journal, key: systemd_journal}
+  - {path: /var/log/sudo.log, key: maintenance}
+  - {path: /etc/sudoers, key: privilege_modification}
+  - {path: /etc/sudoers.d, key: privilege_modification}
+  - {path: /var/log/faillog, key: logins}
+  - {path: /var/log/lastlog, key: logins}
+  - {path: /var/lib/lastlog, key: logins}
+  - {path: /var/run/faillock, key: logins}
+  - {path: /var/log/wtmp, key: logins}
+  - {path: /var/run/utmp, key: logins}
+  - {path: /var/log/btmp, key: logins}
+  - {path: /var/lib/wtmpdb, key: logins}
+
+stig_audit_tools:
+  - /usr/sbin/auditctl
+  - /usr/sbin/aureport
+  - /usr/sbin/ausearch
+  - /usr/sbin/autrace
+  - /usr/sbin/auditd
+  - /usr/sbin/audispd
+  - /usr/sbin/augenrules

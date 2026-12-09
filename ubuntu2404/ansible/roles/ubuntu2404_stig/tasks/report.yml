@@ -1,0 +1,24 @@
+---
+- name: Report | Check root filesystem encryption (UBTU-24-600090)
+  ansible.builtin.shell: set -o pipefail && lsblk -o TYPE | grep -c crypt || true
+  args:
+    executable: /bin/bash
+  register: u24stig_crypt
+  changed_when: false
+
+- name: Report | Members of the sudo group (UBTU-24-600130)
+  ansible.builtin.getent:
+    database: group
+    key: sudo
+
+- name: Report | Findings that need a person or site data
+  ansible.builtin.debug:
+    msg:
+      - "UBTU-24-600090 encrypted volumes found: {{ u24stig_crypt.stdout }} (0 means not encrypted)."
+      - "UBTU-24-600130 sudo members: {{ ansible_facts.getent_group.sudo[2] | default('') }}. Confirm each is authorized."
+      - "UBTU-24-600030 FIPS: {{ 'enabled by role' if u24stig_enable_fips | bool else 'OFF (needs Ubuntu Pro)' }}."
+      - "UBTU-24-102000 GRUB password: {{ 'set' if u24stig_grub_password_pbkdf2 | length > 0 else 'NOT set' }}."
+      - "UBTU-24-100450 audit offload: {{ u24stig_audit_remote_server | default('', true) or 'NOT configured' }}."
+      - "UBTU-24-600060 DoD PKI only: {{ u24stig_dod_pki_only }}. Smart card/SSSD: site-specific, see pki.yml."
+      - "UBTU-24-200250 emergency accounts, UBTU-24-700400 supported release: manual checks."
+      - "Reboot needed: {{ u24stig_reboot_needed | default(false) }}."

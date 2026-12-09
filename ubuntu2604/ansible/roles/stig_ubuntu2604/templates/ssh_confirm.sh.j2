@@ -1,0 +1,15 @@
+#!/bin/bash
+
+if [ -n "$SSH_CLIENT" ] || [ -n "$SSH_TTY" ]; then
+        while true; do
+                read -p " 
+
+{{ lookup('ansible.builtin.file', 'dod_banner.txt') }}
+
+Do you agree? [y/N] " yn
+                case $yn in
+                        [Yy]* ) break ;;
+                        [Nn]* ) exit 1 ;;
+                esac
+        done
+fi

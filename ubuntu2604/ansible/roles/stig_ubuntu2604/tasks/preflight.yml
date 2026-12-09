@@ -1,0 +1,40 @@
+---
+- name: Confirm this is Ubuntu 26.04
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - ansible_facts['distribution_version'] is version('26.04', '==')
+    fail_msg: >-
+      stig_ubuntu2604 targets Ubuntu 26.04 only; this host reports
+      {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+    quiet: true
+
+- name: Start the list of open findings for the end-of-run report
+  ansible.builtin.set_fact:
+    stig_open_findings: []
+
+- name: Detect a GNOME desktop
+  ansible.builtin.stat:
+    path: /usr/sbin/gdm3
+  register: stig_gdm3
+
+- name: Set GUI fact
+  ansible.builtin.set_fact:
+    stig_has_gui: "{{ stig_gdm3.stat.exists }}"
+
+- name: Make sure drop-in directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/system.conf.d
+    - /etc/sysctl.d
+    - /etc/modprobe.d
+    - /etc/default/grub.d
+    - /etc/security/limits.d
+    - /etc/tmpfiles.d
+    - /etc/apt/apt.conf.d
+    - /etc/apt/sources.list.d

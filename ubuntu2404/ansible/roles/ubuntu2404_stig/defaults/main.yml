@@ -1,0 +1,190 @@
+---
+# Defaults for the ubuntu2404_stig role.
+# Target: DISA Canonical Ubuntu 24.04 LTS STIG, Version 1 (written against V1R6 rule IDs, UBTU-24-*).
+# Override site-specific values in group_vars/all.yml, not here.
+
+# ---------------------------------------------------------------------------
+# Section toggles. Set any to false to skip that part of the role.
+# ---------------------------------------------------------------------------
+u24stig_section_packages: true
+u24stig_section_fips: true          # only acts when u24stig_enable_fips is true
+u24stig_section_boot: true
+u24stig_section_kernel: true
+u24stig_section_accounts: true
+u24stig_section_ssh: true
+u24stig_section_banner: true
+u24stig_section_audit: true
+u24stig_section_aide: true
+u24stig_section_logging: true
+u24stig_section_permissions: true
+u24stig_section_firewall: true
+u24stig_section_time: true
+u24stig_section_apt: true
+u24stig_section_gui: true           # only acts when GNOME/GDM is installed
+u24stig_section_pki: true
+
+# Reboot at the end of the run if anything needs it (GRUB args, FIPS, modules).
+u24stig_reboot: false
+
+# ---------------------------------------------------------------------------
+# Offline package source
+# ---------------------------------------------------------------------------
+# If set, the role copies this local signed APT bundle (built by
+# scripts/stage-offline.sh) from the control node to the target and adds it
+# as an APT source. Leave empty when the target already points at a local mirror.
+u24stig_apt_bundle_src: ""          # e.g. "{{ playbook_dir }}/../bundle/apt-repo"
+u24stig_apt_bundle_dest: /opt/stig-apt-bundle
+
+# ---------------------------------------------------------------------------
+# Packages (UBTU-24-1000xx, 1001xx, 1003xx, ...)
+# ---------------------------------------------------------------------------
+u24stig_packages_required:
+  - auditd              # UBTU-24-100400
+  - audispd-plugins     # UBTU-24-100450 (au-remote)
+  - aide                # UBTU-24-100100
+  - aide-common
+  - apparmor            # UBTU-24-100500
+  - apparmor-utils
+  - libpam-pwquality    # UBTU-24-100600
+  - cracklib-runtime    # dictionary for dictcheck (UBTU-24-300014)
+  - chrony              # UBTU-24-100700
+  - ufw                 # UBTU-24-100300
+  - rsyslog             # UBTU-24-100200
+  - openssh-server      # UBTU-24-100800
+  - opensc-pkcs11       # UBTU-24-100910
+  - libpam-pkcs11       # UBTU-24-100910
+  - sssd                # UBTU-24-100650 (installed; configuration is site-specific)
+  - vlock               # UBTU-24-101000
+  - sudo
+u24stig_packages_absent:
+  - systemd-timesyncd   # UBTU-24-100010
+  - ntp                 # UBTU-24-100020
+  - telnetd             # UBTU-24-100030
+  - telnet
+  - rsh-server          # UBTU-24-100040
+  - nfs-kernel-server   # UBTU-24-100050
+# Install the OpenSCAP scanner on the target so scripts/scan.sh can run locally.
+u24stig_install_openscap: true
+
+# ---------------------------------------------------------------------------
+# FIPS (UBTU-24-600030). Needs Ubuntu Pro (fips-updates). Off by default.
+# ---------------------------------------------------------------------------
+u24stig_enable_fips: false
+
+# ---------------------------------------------------------------------------
+# Boot (UBTU-24-102000, UBTU-24-102010)
+# ---------------------------------------------------------------------------
+# GRUB superuser password hash, from: grub-mkpasswd-pbkdf2
+# Empty = skip (finding UBTU-24-102000 stays open).
+u24stig_grub_superuser: root
+u24stig_grub_password_pbkdf2: ""
+u24stig_grub_cmdline_extra: "audit=1 audit_backlog_limit=8192"
+
+# ---------------------------------------------------------------------------
+# Accounts and PAM
+# ---------------------------------------------------------------------------
+u24stig_faillock_deny: 3                 # UBTU-24-200610
+u24stig_faillock_fail_interval: 900
+u24stig_faillock_unlock_time: 0          # 0 = never auto-unlock (admin must run faillock --reset)
+u24stig_faildelay_usec: 4000000          # UBTU-24-300017
+u24stig_pwquality:                       # UBTU-24-300014/300016, 400260-400330
+  ucredit: -1
+  lcredit: -1
+  dcredit: -1
+  ocredit: -1
+  difok: 8
+  minlen: 15
+  dictcheck: 1
+  enforcing: 1
+u24stig_pass_min_days: 1                 # UBTU-24-400300
+u24stig_pass_max_days: 60                # UBTU-24-400310
+u24stig_sha_crypt_rounds: 100000         # UBTU-24-400220
+u24stig_umask: "077"                     # UBTU-24-300030
+u24stig_inactive_days: 35                # UBTU-24-200260
+u24stig_maxlogins: 10                    # UBTU-24-200000
+u24stig_tmout: 600                       # UBTU-24-200060
+# Apply PASS_MIN_DAYS / PASS_MAX_DAYS to existing local users (UID >= 1000).
+u24stig_apply_aging_to_existing_users: true
+# Lock the root password (UBTU-24-400110).
+u24stig_lock_root: true
+
+# ---------------------------------------------------------------------------
+# SSH (UBTU-24-1008xx, 3000xx, 4000xx, 6000xx)
+# ---------------------------------------------------------------------------
+u24stig_ssh_ciphers: "aes256-ctr,aes256-gcm@openssh.com,aes192-ctr,aes128-ctr,aes128-gcm@openssh.com"
+u24stig_ssh_macs: "hmac-sha2-512,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-256-etm@openssh.com"
+u24stig_ssh_kex: "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256"
+u24stig_ssh_client_alive_interval: 600
+u24stig_ssh_client_alive_count_max: 1
+# UBTU-24-200680: make interactive SSH users acknowledge the banner.
+u24stig_ssh_confirm_banner: true
+
+# ---------------------------------------------------------------------------
+# Audit (UBTU-24-9xxxxx)
+# ---------------------------------------------------------------------------
+u24stig_audit_space_left: "25%"
+u24stig_audit_space_left_action: email
+u24stig_audit_action_mail_acct: root
+u24stig_audit_admin_space_left_action: single
+u24stig_audit_disk_full_action: HALT
+u24stig_audit_disk_error_action: HALT
+# UBTU-24-100450: remote audit server for au-remote. Empty = not configured (finding stays open).
+u24stig_audit_remote_server: ""
+u24stig_audit_remote_port: 60
+# UBTU-24-900950: weekly offload command run from cron. Empty = not configured.
+u24stig_audit_offload_command: ""
+
+# ---------------------------------------------------------------------------
+# AIDE
+# ---------------------------------------------------------------------------
+# Build the AIDE database during the run (slow: several minutes).
+u24stig_aide_init: true
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+# Remote syslog target, e.g. "@@loghost.example.internal:514". Empty = local only.
+u24stig_rsyslog_remote: ""
+
+# ---------------------------------------------------------------------------
+# Firewall (UBTU-24-100310, 300041, 600200)
+# ---------------------------------------------------------------------------
+u24stig_ufw_allow:              # ports/services allowed inbound besides SSH
+  []
+  # - { port: "443", proto: tcp }
+u24stig_ufw_ssh_port: "22"
+
+# ---------------------------------------------------------------------------
+# Time (UBTU-24-600160, 600180)
+# ---------------------------------------------------------------------------
+u24stig_ntp_servers:            # internal time sources for a disconnected network
+  - ntp1.example.internal
+  - ntp2.example.internal
+u24stig_ntp_maxpoll: 16
+u24stig_timezone: UTC           # UBTU-24-901220
+
+# ---------------------------------------------------------------------------
+# PKI and smart card (UBTU-24-600060, 4000xx). Site-specific; off by default.
+# ---------------------------------------------------------------------------
+# When true, disables every CA in /etc/ca-certificates.conf and trusts only the
+# DoD CA certificates placed in u24stig_dod_ca_dir on the control node.
+u24stig_dod_pki_only: false
+u24stig_dod_ca_dir: "{{ role_path }}/files/dod-ca"
+
+# ---------------------------------------------------------------------------
+# Banner (UBTU-24-200640, 200660). Standard Mandatory DoD Notice and Consent Banner.
+# ---------------------------------------------------------------------------
+u24stig_banner_text: |-
+  You are accessing a U.S. Government (USG) Information System (IS) that is provided for USG-authorized use only.
+
+  By using this IS (which includes any device attached to this IS), you consent to the following conditions:
+
+  -The USG routinely intercepts and monitors communications on this IS for purposes including, but not limited to, penetration testing, COMSEC monitoring, network operations and defense, personnel misconduct (PM), law enforcement (LE), and counterintelligence (CI) investigations.
+
+  -At any time, the USG may inspect and seize data stored on this IS.
+
+  -Communications using, or data stored on, this IS are not private, are subject to routine monitoring, interception, and search, and may be disclosed or used for any USG-authorized purpose.
+
+  -This IS includes security measures (e.g., authentication and access controls) to protect USG interests--not for your personal benefit or privacy.
+
+  -Notwithstanding the above, using this IS does not constitute consent to PM, LE or CI investigative searching or monitoring of the content of privileged communications, or work product, related to personal representation or services by attorneys, psychotherapists, or clergy, and their assistants. Such communications and work product are private and confidential. See User Agreement for details.

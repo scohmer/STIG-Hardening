@@ -1,0 +1,32 @@
+---
+- name: UBTU-24-200640 | DoD banner for SSH and local logon
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ u24stig_banner_text }}\n"
+  loop:
+    - /etc/issue.net
+    - /etc/issue
+
+- name: UBTU-24-200680 | Require SSH users to acknowledge the banner
+  ansible.builtin.copy:
+    dest: /etc/profile.d/ssh_confirm.sh
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-200680.
+      # Interactive SSH logins must accept the DoD notice before getting a shell.
+      if [ -n "$SSH_CLIENT" ] && [ -t 0 ] && case $- in *i*) true;; *) false;; esac; then
+        while true; do
+          printf '\nDo you agree to the terms of use above? [yes/no]: '
+          read -r answer
+          case "$answer" in
+            yes|YES|y|Y) break ;;
+            no|NO|n|N) exit 1 ;;
+          esac
+        done
+      fi
+  when: u24stig_ssh_confirm_banner | bool

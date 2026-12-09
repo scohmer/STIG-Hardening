@@ -1,0 +1,67 @@
+---
+# Runs AFTER the STIG role: items the generated role does not automate, then a
+# fresh AIDE baseline and a reboot.
+
+# ---- GRUB superuser name (V-281167) ------------------------------------------
+- name: Rename the GRUB superuser away from root
+  ansible.builtin.replace:
+    path: /etc/grub.d/01_users
+    regexp: '{{ item.re }}'
+    replace: '{{ item.rep }}'
+  loop:
+    - re: 'superusers="root"'
+      rep: 'superusers="{{ site_grub_superuser }}"'
+    - re: 'password_pbkdf2 root '
+      rep: 'password_pbkdf2 {{ site_grub_superuser }} '
+  loop_control:
+    label: "{{ item.re }}"
+  notify: Rebuild grub config
+
+- name: Check a GRUB password exists (set by the kickstart)
+  ansible.builtin.stat:
+    path: /boot/grub2/user.cfg
+  register: site_grub_usercfg
+
+- name: Warn when no GRUB password is set
+  ansible.builtin.debug:
+    msg: "No /boot/grub2/user.cfg: run grub2-setpassword on {{ inventory_hostname }} (STIG V-281166)."
+  when: not site_grub_usercfg.stat.exists
+
+# ---- Optional: unlock LUKS with the TPM2 at boot ------------------------------
+- name: Bind LUKS volumes to TPM2
+  when: site_luks_tpm2_unlock | bool
+  block:
+    - name: Find LUKS devices
+      ansible.builtin.command: lsblk -nrpo NAME,FSTYPE
+      register: site_lsblk
+      changed_when: false
+
+    - name: Bind each LUKS device with clevis (TPM2)
+      ansible.builtin.shell: |
+        set -o pipefail
+        if clevis luks list -d {{ item }} | grep -q tpm2; then echo bound; exit 0; fi
+        printf '%s' "$LUKS_PASS" | clevis luks bind -y -k - -d {{ item }} tpm2 '{"pcr_ids":"{{ site_luks_tpm2_pcrs }}"}'
+      environment:
+        LUKS_PASS: "{{ site_luks_passphrase }}"
+      loop: "{{ site_lsblk.stdout_lines | select('search', 'crypto_LUKS') | map('split', ' ') | map('first') | list }}"
+      register: site_clevis
+      changed_when: "'bound' not in site_clevis.stdout"
+      no_log: true
+      notify: Rebuild initramfs
+
+# ---- Handlers now, so the AIDE baseline sees the final state -----------------
+- name: Apply pending changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Rebuild the AIDE baseline after hardening
+  ansible.builtin.shell: |
+    set -e
+    aide --init
+    mv -f /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz
+  changed_when: true
+  when: site_aide_reinit | bool
+
+- name: Reboot to apply kernel arguments, mounts and services
+  ansible.builtin.reboot:
+    reboot_timeout: 1200
+  when: site_reboot_after | bool

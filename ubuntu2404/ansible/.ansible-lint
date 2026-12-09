@@ -1,0 +1,5 @@
+---
+# Variables use the short prefix u24stig_ instead of the role name.
+skip_list:
+  - var-naming[no-role-prefix]
+  - yaml[line-length]   # the DoD banner text is long by design

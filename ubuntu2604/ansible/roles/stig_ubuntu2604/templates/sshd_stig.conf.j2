@@ -1,0 +1,18 @@
+# Managed by Ansible (stig_ubuntu2604). sshd uses the FIRST value it reads for
+# each keyword, and /etc/ssh/sshd_config includes sshd_config.d/*.conf at the
+# top, so this 00- file wins over everything else.
+Banner /etc/issue.net
+UsePAM yes
+PermitEmptyPasswords no
+PermitUserEnvironment no
+PermitRootLogin {{ stig_sshd_permit_root_login }}
+PubkeyAuthentication yes
+PasswordAuthentication {{ stig_sshd_password_authentication }}
+X11Forwarding no
+X11UseLocalhost yes
+ClientAliveInterval {{ stig_sshd_client_alive_interval }}
+ClientAliveCountMax {{ stig_sshd_client_alive_count_max }}
+Ciphers {{ stig_sshd_ciphers }}
+MACs {{ stig_sshd_macs }}
+KexAlgorithms {{ stig_sshd_kex }}
+LogLevel VERBOSE

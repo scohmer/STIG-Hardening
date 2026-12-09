@@ -1,0 +1,25 @@
+# Site values for the SSG STIG playbook. Passed with -e (extra vars) by run-stig.sh,
+# because the SSG playbook defines its defaults as play vars, which beat group_vars.
+#
+# Variable names come from the SCAP Security Guide. To see every tunable in the
+# playbook you vendored:   grep -oE '^ +var_[a-z0-9_]+:' vendor/ssg-rocky9-stig.yml | sort -u
+# Names below are GUESSES based on current SSG content; the vendor script prints the
+# real list so you can confirm.
+
+# Internal time sources (STIG: synchronize with an authoritative DoD time source).
+var_multiple_time_servers: "ntp1.example.local,ntp2.example.local"
+
+# Off-host audit/syslog forwarding target (STIG: offload audit records).
+rsyslog_remote_loghost_address: "logs.example.local"
+
+# Crypto policy. STIG profile default is FIPS; keep unless you are testing without FIPS.
+var_system_crypto_policy: "FIPS"
+
+# Session idle timeout in seconds (STIG: 15 minutes or less for SSH/console).
+var_accounts_tmout: "600"
+
+# Who gets auditd "action_mail_acct" notices.
+var_auditd_action_mail_acct: "root"
+
+# Smart card driver for CAC/PIV.
+var_smartcard_drivers: "cac"

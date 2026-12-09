@@ -1,0 +1,14 @@
+---
+# Where packages come from on the disconnected network. Two common setups:
+#  1. Internal HTTP mirror (reposync of BaseOS + AppStream)   <- default below
+#  2. The DVD ISO loop-mounted on each host: set offline_repos_mode: dvd
+offline_repos_mode: mirror          # mirror | dvd
+
+offline_repos_mirror_base: "http://repo.example.local/rocky/9"   # >>> CHANGE <<<
+offline_repos_dvd_mount: /mnt/rocky-dvd
+offline_repos_dvd_iso: ""            # optional path to the ISO on the host; mounted read-only if set
+
+offline_repos_gpgkey: file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-9
+
+# Disable every other repo (rocky.repo etc. point at the internet).
+offline_repos_disable_others: true

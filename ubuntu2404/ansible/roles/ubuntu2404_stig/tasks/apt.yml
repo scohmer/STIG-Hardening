@@ -1,0 +1,24 @@
+---
+- name: UBTU-24-700320 | APT removes unused packages and old kernels
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51stig-unattended
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (ubuntu2404_stig). UBTU-24-700320.
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+
+- name: UBTU-24-300001 | Find unauthenticated APT settings
+  ansible.builtin.command: >
+    grep -rIlsE 'AllowUnauthenticated|trusted=yes|Trusted:\s*yes|AllowInsecureRepositories'
+    /etc/apt/apt.conf /etc/apt/apt.conf.d /etc/apt/sources.list /etc/apt/sources.list.d
+  register: u24stig_apt_unauth
+  changed_when: false
+  failed_when: u24stig_apt_unauth.rc > 2
+
+- name: UBTU-24-300001 | Fail if any repository or setting allows unauthenticated packages
+  ansible.builtin.assert:
+    that: u24stig_apt_unauth.stdout | length == 0
+    fail_msg: "Unauthenticated APT settings found in: {{ u24stig_apt_unauth.stdout_lines }}. Sign your local repo instead."

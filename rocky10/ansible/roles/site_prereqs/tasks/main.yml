@@ -1,0 +1,76 @@
+---
+# Runs BEFORE the STIG role: get the host into a state where the role can work
+# with no internet access.
+
+- name: Read FIPS state
+  ansible.builtin.slurp:
+    src: /proc/sys/crypto/fips_enabled
+  register: site_fips_state
+
+- name: Require FIPS mode (it can only be enabled at install on Rocky 10)
+  ansible.builtin.assert:
+    that: (site_fips_state.content | b64decode | trim) == '1' or site_allow_nonfips | bool
+    fail_msg: >-
+      {{ inventory_hostname }} is not in FIPS mode. Rocky/RHEL 10 cannot switch to
+      FIPS after install: reinstall from the ISO built by kickstart/build-iso.sh.
+      (Set site_allow_nonfips=true to continue anyway in a lab.)
+
+- name: Trust the Rocky 10 release key
+  ansible.builtin.rpm_key:
+    key: "{{ site_gpg_key }}"
+    state: present
+
+- name: Find vendor repo files
+  ansible.builtin.find:
+    paths: /etc/yum.repos.d
+    patterns: "rocky*.repo"
+  register: site_vendor_repos
+  when: site_disable_vendor_repos | bool
+
+- name: Disable internet mirrorlist repos
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '^enabled\s*=\s*1'
+    replace: 'enabled=0'
+  loop: "{{ site_vendor_repos.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when: site_disable_vendor_repos | bool
+
+- name: Configure local mirror repos
+  ansible.builtin.yum_repository:
+    name: "local-{{ item | lower }}"
+    description: "Rocky Linux 10 {{ item }} (local mirror)"
+    file: local-mirror
+    baseurl: "{{ site_repo_baseurl }}/{{ item }}/$basearch/os/"
+    enabled: true
+    gpgcheck: true
+    gpgkey: "file://{{ site_gpg_key }}"
+  loop: [BaseOS, AppStream]
+  when: site_repo_baseurl | length > 0
+
+- name: Install packages the STIG role and scans rely on
+  ansible.builtin.dnf:
+    name: "{{ site_base_packages }}"
+    state: present
+
+- name: Look up the Ansible account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ site_ansible_user }}"
+  when: site_fapolicyd_allow_ansible | bool
+
+- name: Let fapolicyd allow Ansible's temporary module files
+  ansible.builtin.copy:
+    dest: /etc/fapolicyd/rules.d/35-ansible.rules
+    owner: root
+    group: fapolicyd
+    mode: "0644"
+    content: |
+      # Managed by Ansible (site_prereqs). Allows Ansible modules copied to the
+      # service account's temp dir to be read by the system Python. Without
+      # this, the STIG's deny-by-default policy can block Ansible runs that
+      # fall back from pipelining. Remove if your ISSM objects.
+      allow perm=any uid={{ getent_passwd[site_ansible_user][1] }} : dir={{ getent_passwd[site_ansible_user][4] }}/.ansible/tmp/
+  when: site_fapolicyd_allow_ansible | bool
+  notify: Reload fapolicyd rules

@@ -1,0 +1,165 @@
+#cloud-config
+# Ubuntu 26.04 LTS (Resolute Raccoon) STIG baseline autoinstall, LUKS variant
+# ---------------------------------------------------------------
+# Ubuntu's equivalent of a kickstart file. Two ways to use it:
+#   1. Embedded on the ISO as /autoinstall.yaml (see build-iso.sh). Default.
+#   2. As NoCloud "user-data" next to meta-data (PXE/HTTP or a CIDATA volume).
+#      The "#cloud-config" first line and top-level "autoinstall:" key make the
+#      same file valid for both.
+#
+# Scope: this file lays down what can only be done at install time
+# (partitioning, LUKS, base packages, first admin account, UTC clock).
+# Everything else is done by the Ansible role in ../ansible.
+#
+# Values marked CHANGEME must be edited for your site.
+autoinstall:
+  version: 1
+
+  # Disconnected: never try to download a newer installer snap.
+  refresh-installer:
+    update: false
+
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  # UBTU-24-901220: audit time stamps must map to UTC.
+  timezone: Etc/UTC
+
+  # Pin the GA kernel. 26.04 server otherwise auto-selects HWE/OEM kernels,
+  # which makes builds differ by hardware.
+  kernel:
+    package: linux-generic
+
+  source:
+    id: ubuntu-server
+    search_drivers: false
+  drivers:
+    install: false
+  codecs:
+    install: false
+  # UBTU-24-600070: no kernel core dumps (kdump-tools not installed).
+  kernel-crash-dumps:
+    enabled: false
+  oem:
+    install: false
+
+  network:
+    version: 2
+    ethernets:
+      primary:
+        match:
+          name: "en*"
+        dhcp4: true
+        dhcp6: false
+        # 26.04 netplan change: with every interface optional, cloud-init can
+        # race networking. Keep one interface non-optional.
+        optional: false
+    # Static example (replace the block above):
+    # ethernets:
+    #   primary:
+    #     match: {name: "en*"}
+    #     addresses: [10.0.0.50/24]
+    #     routes: [{to: default, via: 10.0.0.1}]
+    #     nameservers: {addresses: [10.0.0.10], search: [example.internal]}
+
+  apt:
+    geoip: false
+    preserve_sources_list: false
+    # If the local mirror is unreachable, install only from the ISO pool
+    # instead of failing (new in 26.04 subiquity).
+    fallback: offline-install
+    mirror-selection:
+      primary:
+        - uri: "http://apt-mirror.example.internal/ubuntu"   # CHANGEME local mirror
+    security:
+      - arches: [default]
+        uri: "http://apt-mirror.example.internal/ubuntu"     # CHANGEME local mirror
+
+  # Only apply security updates if the local mirror carries resolute-security.
+  updates: security
+
+  storage:
+    # UEFI + GPT + LVM. Separate filesystems for /home, /tmp, /var, /var/tmp,
+    # /var/log and /var/log/audit (UBTU-24-900920 wants audit storage sized
+    # for at least one week of records). Root takes whatever is left.
+    # Minimum disk: 64 GiB. For legacy BIOS, see README "BIOS boot".
+    # LUKS2 on the LVM physical volume (UBTU-24-600090). /boot and the ESP
+    # stay unencrypted. The passphrase is typed at every boot.
+    config:
+      - {type: disk, id: disk0, match: {size: largest}, ptable: gpt, wipe: superblock-recursive, preserve: false, grub_device: false}
+      - {type: partition, id: part-efi, device: disk0, number: 1, size: 1G, flag: boot, grub_device: true, wipe: superblock, preserve: false}
+      - {type: partition, id: part-boot, device: disk0, number: 2, size: 2G, wipe: superblock, preserve: false}
+      - {type: partition, id: part-pv, device: disk0, number: 3, size: -1, wipe: superblock, preserve: false}
+      # CHANGEME: install-time LUKS passphrase. Rotate it after install with
+      #   cryptsetup luksChangeKey /dev/disk/by-partlabel/... (see README).
+      - {type: dm_crypt, id: crypt0, volume: part-pv, dm_name: cryptpv, key: "ChangeMe-Luks2604!", preserve: false}
+      - {type: lvm_volgroup, id: vg0, name: vg_system, devices: [crypt0], preserve: false}
+      - {type: lvm_partition, id: lv-swap, volgroup: vg0, name: lv_swap, size: 4G, preserve: false}
+      - {type: lvm_partition, id: lv-home, volgroup: vg0, name: lv_home, size: 5G, preserve: false}
+      - {type: lvm_partition, id: lv-tmp, volgroup: vg0, name: lv_tmp, size: 5G, preserve: false}
+      - {type: lvm_partition, id: lv-var, volgroup: vg0, name: lv_var, size: 10G, preserve: false}
+      - {type: lvm_partition, id: lv-vartmp, volgroup: vg0, name: lv_var_tmp, size: 5G, preserve: false}
+      - {type: lvm_partition, id: lv-varlog, volgroup: vg0, name: lv_var_log, size: 5G, preserve: false}
+      - {type: lvm_partition, id: lv-audit, volgroup: vg0, name: lv_var_log_audit, size: 10G, preserve: false}
+      - {type: lvm_partition, id: lv-root, volgroup: vg0, name: lv_root, preserve: false}
+      - {type: format, id: fmt-efi, volume: part-efi, fstype: fat32, preserve: false}
+      - {type: format, id: fmt-boot, volume: part-boot, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-swap, volume: lv-swap, fstype: swap, preserve: false}
+      - {type: format, id: fmt-home, volume: lv-home, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-tmp, volume: lv-tmp, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-var, volume: lv-var, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-vartmp, volume: lv-vartmp, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-varlog, volume: lv-varlog, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-audit, volume: lv-audit, fstype: ext4, preserve: false}
+      - {type: format, id: fmt-root, volume: lv-root, fstype: ext4, preserve: false}
+      - {type: mount, id: mnt-root, device: fmt-root, path: /}
+      - {type: mount, id: mnt-boot, device: fmt-boot, path: /boot, options: "nodev,nosuid"}
+      - {type: mount, id: mnt-efi, device: fmt-efi, path: /boot/efi, options: "umask=0077"}
+      - {type: mount, id: mnt-swap, device: fmt-swap, path: none}
+      - {type: mount, id: mnt-home, device: fmt-home, path: /home, options: "nodev,nosuid"}
+      - {type: mount, id: mnt-tmp, device: fmt-tmp, path: /tmp, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-var, device: fmt-var, path: /var, options: "nodev"}
+      - {type: mount, id: mnt-vartmp, device: fmt-vartmp, path: /var/tmp, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-varlog, device: fmt-varlog, path: /var/log, options: "nodev,nosuid,noexec"}
+      - {type: mount, id: mnt-audit, device: fmt-audit, path: /var/log/audit, options: "nodev,nosuid,noexec"}
+    swap:
+      size: 0
+
+  identity:
+    hostname: ubuntu2604-stig              # CHANGEME
+    realname: STIG Administrator
+    username: stigadmin                    # CHANGEME
+    # CHANGEME. Default password is "ChangeMe-Stig2604!" (SHA-512 crypt).
+    # Generate your own: openssl passwd -6
+    password: "$6$576d8f0291fdadc0$7d2XdgNjVq0J/RxIerI7.jWVPm8J64g3BU1ommH64AqUvLeCExOg6oyjHcUa1Q6nnP/GiZIpxQMmtO3xX23CU."
+
+  ssh:
+    install-server: true
+    # Ansible needs a way in on first boot. Prefer keys and set allow-pw to
+    # false once authorized-keys is filled in.
+    allow-pw: true
+    authorized-keys: []
+    #  - "ssh-ed25519 AAAA... ansible@controller"   # CHANGEME
+
+  # Keep this list to packages that are on the 26.04 server ISO pool, so an
+  # install with no mirror still succeeds. The Ansible role installs the rest.
+  packages:
+    - openssh-server
+    - chrony
+    - python3
+
+  late-commands:
+    # Record build provenance.
+    - echo "ubuntu2604 STIG autoinstall $(date -u +%Y-%m-%dT%H:%M:%SZ)" > /target/etc/stig-build-info
+    # If the ISO carries the offline payload (playbook + .deb bundle), copy it
+    # to /opt/stig on the installed system for a local Ansible run.
+    - if [ -d /cdrom/stig ]; then cp -a /cdrom/stig /target/opt/stig && chmod -R go-w /target/opt/stig; fi
+    # Hardware clock in UTC.
+    - curtin in-target --target=/target -- timedatectl set-local-rtc 0 || true
+    # Lock root's password (UBTU-24-400110). The admin user has sudo.
+    - curtin in-target --target=/target -- passwd -l root
+
+  error-commands:
+    - tar -czf /var/log/installer/stig-install-failure.tgz /var/log/installer /var/log/curtin 2>/dev/null || true
+
+  shutdown: reboot

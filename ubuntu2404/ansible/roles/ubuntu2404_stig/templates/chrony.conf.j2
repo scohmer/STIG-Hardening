@@ -1,0 +1,16 @@
+# Managed by Ansible (ubuntu2404_stig). UBTU-24-600160, UBTU-24-600180.
+# Disconnected network: internal time sources only.
+{% for s in u24stig_ntp_servers %}
+server {{ s }} iburst maxpoll {{ u24stig_ntp_maxpoll }}
+{% endfor %}
+confdir /etc/chrony/conf.d
+sourcedir /etc/chrony/sources.d
+keyfile /etc/chrony/chrony.keys
+driftfile /var/lib/chrony/chrony.drift
+ntsdumpdir /var/lib/chrony
+logdir /var/log/chrony
+maxupdateskew 100.0
+rtcsync
+# Step the clock when it is off by more than 1 second.
+makestep 1 -1
+leapsectz right/UTC

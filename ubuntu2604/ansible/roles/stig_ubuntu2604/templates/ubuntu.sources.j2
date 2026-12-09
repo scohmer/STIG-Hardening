@@ -1,0 +1,6 @@
+# Managed by Ansible (stig_ubuntu2604). Local mirror for a disconnected site.
+Types: deb
+URIs: {{ stig_apt_mirror_uri }}
+Suites: {{ stig_apt_suites }}
+Components: {{ stig_apt_components }}
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

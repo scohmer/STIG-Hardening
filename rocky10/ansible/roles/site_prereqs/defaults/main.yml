@@ -1,0 +1,25 @@
+---
+site_repo_baseurl: ""
+site_disable_vendor_repos: true
+site_allow_nonfips: false
+site_gpg_key: /etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+# Allow Ansible's own Python payloads through fapolicyd (belt and braces on top
+# of ssh pipelining). Set false if your ISSM wants no local fapolicyd rules.
+site_fapolicyd_allow_ansible: true
+site_ansible_user: "{{ ansible_user | default('ansible-svc') }}"
+site_base_packages:
+  - aide
+  - audit
+  - chrony
+  - crypto-policies-scripts
+  - fapolicyd
+  - firewalld
+  - openscap-scanner
+  - policycoreutils-python-utils
+  - python3-libselinux
+  - rsyslog
+  - rsyslog-gnutls
+  - scap-security-guide
+  - sudo
+  - tmux
+  - usbguard

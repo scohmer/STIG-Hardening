@@ -1,0 +1,17 @@
+---
+- name: Enable AppArmor (UBTU-24-100510)
+  ansible.builtin.systemd_service:
+    name: apparmor
+    enabled: true
+    state: started
+
+- name: Check AppArmor is active in the kernel
+  ansible.builtin.command: aa-enabled
+  register: stig_aa
+  changed_when: false
+  failed_when: false
+
+- name: Record AppArmor not active
+  ansible.builtin.set_fact:
+    stig_open_findings: "{{ stig_open_findings + ['UBTU-24-100510 AppArmor not enabled in the kernel: ' ~ stig_aa.stdout] }}"
+  when: stig_aa.stdout != 'Yes'

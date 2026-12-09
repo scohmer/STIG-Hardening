@@ -1,0 +1,118 @@
+---
+- name: UBTU-24-100410 and 9xxxxx | STIG audit rules
+  ansible.builtin.template:
+    src: stig.rules.j2
+    dest: /etc/audit/rules.d/50-stig.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Load audit rules
+  vars:
+    u24stig_audit_priv_cmds:
+      - { path: /usr/bin/su, key: privileged-priv_change }                       # UBTU-24-900070
+      - { path: /usr/bin/chfn, key: privileged-chfn }                            # UBTU-24-900080
+      - { path: /usr/bin/mount, key: privileged-mount }                          # UBTU-24-900090
+      - { path: /usr/bin/umount, key: privileged-umount }                        # UBTU-24-900100
+      - { path: /usr/bin/ssh-agent, key: privileged-ssh }                        # UBTU-24-900110
+      - { path: /usr/lib/openssh/ssh-keysign, key: privileged-ssh }              # UBTU-24-900120
+      - { path: /usr/bin/sudo, key: priv_cmd }                                   # UBTU-24-900170
+      - { path: /usr/bin/sudoedit, key: priv_cmd }                               # UBTU-24-900180
+      - { path: /usr/bin/chsh, key: priv_cmd }                                   # UBTU-24-900190
+      - { path: /usr/bin/newgrp, key: priv_cmd }                                 # UBTU-24-900200
+      - { path: /usr/bin/chcon, key: perm_chng }                                 # UBTU-24-900210
+      - { path: /usr/sbin/apparmor_parser, key: perm_chng }                      # UBTU-24-900220
+      - { path: /usr/bin/setfacl, key: perm_chng }                               # UBTU-24-900230
+      - { path: /usr/bin/chacl, key: perm_chng }                                 # UBTU-24-900240
+      - { path: /usr/bin/passwd, key: privileged-passwd }                        # UBTU-24-900270
+      - { path: /usr/sbin/unix_update, key: privileged-unix-update }             # UBTU-24-900280
+      - { path: /usr/bin/gpasswd, key: privileged-gpasswd }                      # UBTU-24-900290
+      - { path: /usr/bin/chage, key: privileged-chage }                          # UBTU-24-900300
+      - { path: /usr/sbin/usermod, key: privileged-usermod }                     # UBTU-24-900310
+      - { path: /usr/bin/crontab, key: privileged-crontab }                      # UBTU-24-900320
+      - { path: /usr/sbin/pam_timestamp_check, key: privileged-pam_timestamp_check }  # UBTU-24-900330
+
+- name: UBTU-24-909000 | Make the audit configuration immutable (loaded last)
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/99-finalize.rules
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      ## Managed by Ansible (ubuntu2404_stig). UBTU-24-909000. Rule changes now need a reboot.
+      -e 2
+  notify: Load audit rules
+
+- name: UBTU-24-900920 900960 900980 901350 | auditd.conf settings
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '^\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+  loop: "{{ u24stig_auditd_conf | dict2items }}"
+  vars:
+    u24stig_auditd_conf:
+      log_group: root
+      space_left: "{{ u24stig_audit_space_left }}"
+      space_left_action: "{{ u24stig_audit_space_left_action }}"
+      action_mail_acct: "{{ u24stig_audit_action_mail_acct }}"
+      admin_space_left_action: "{{ u24stig_audit_admin_space_left_action }}"
+      disk_full_action: "{{ u24stig_audit_disk_full_action }}"
+      disk_error_action: "{{ u24stig_audit_disk_error_action }}"
+  notify: Restart auditd
+
+- name: UBTU-24-100450 | au-remote plugin for audit offload
+  ansible.builtin.lineinfile:
+    path: /etc/audit/plugins.d/au-remote.conf
+    regexp: '^\s*active\s*='
+    line: "active = {{ 'yes' if u24stig_audit_remote_server | length > 0 else 'no' }}"
+  notify: Restart auditd
+
+- name: UBTU-24-100450 | au-remote target server
+  ansible.builtin.lineinfile:
+    path: /etc/audit/audisp-remote.conf
+    regexp: '^\s*{{ item.key }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+  loop:
+    - { key: remote_server, value: "{{ u24stig_audit_remote_server }}" }
+    - { key: port, value: "{{ u24stig_audit_remote_port }}" }
+  when: u24stig_audit_remote_server | length > 0
+  notify: Restart auditd
+
+- name: UBTU-24-900950 | Weekly audit log offload
+  ansible.builtin.copy:
+    dest: /etc/cron.weekly/audit-offload
+    owner: root
+    group: root
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible (ubuntu2404_stig). UBTU-24-900950.
+      {{ u24stig_audit_offload_command }}
+  when: u24stig_audit_offload_command | length > 0
+
+- name: UBTU-24-900040 900050 900060 | Audit configuration file permissions
+  ansible.builtin.shell: |
+    set -e
+    find /etc/audit -type f \( -name '*.conf' -o -name '*.rules' \) -perm /0137 -print -exec chmod u-x,g-wx,o-rwx {} +
+    find /etc/audit -type f ! -user root -print -exec chown root {} +
+    find /etc/audit -type f ! -group root -print -exec chgrp root {} +
+  register: u24stig_auditcfg_perms
+  changed_when: u24stig_auditcfg_perms.stdout | length > 0
+
+- name: UBTU-24-901230 901240 901250 | Audit tool permissions
+  ansible.builtin.file:
+    path: "/usr/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [auditctl, aureport, ausearch, autrace, auditd, augenrules]
+
+- name: UBTU-24-901300 901310 901350 901380 | Audit log directory and files
+  ansible.builtin.shell: |
+    set -e
+    d=/var/log/audit
+    if [ "$(stat -c %a $d)" != "750" ] && [ "$(stat -c %a $d)" != "700" ]; then chmod 0750 $d; echo dir; fi
+    find $d -type f -perm /0177 -print -exec chmod 0600 {} +
+    find $d -type f ! -user root -print -exec chown root {} +
+    find $d -type f ! -group root -print -exec chgrp root {} +
+  register: u24stig_auditlog_perms
+  changed_when: u24stig_auditlog_perms.stdout | length > 0

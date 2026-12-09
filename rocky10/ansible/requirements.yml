@@ -1,0 +1,18 @@
+# Pinned dependencies. Fetch them on a CONNECTED staging host with
+# ../offline/stage-connected.sh, then carry vendor/ across the air gap.
+# Keep the role tag equal to the scap-security-guide version used for scans
+# so remediation and scan content match (0.1.83 = DISA RHEL 10 STIG V1R3).
+roles:
+  - name: RedHatOfficial.rhel10_stig
+    src: https://github.com/RedHatOfficial/ansible-role-rhel10-stig.git
+    scm: git
+    version: "0.1.83"
+
+collections:
+  # GUESS: ranges chosen to work with the ansible-core 2.16+ shipped in Rocky 10
+  # AppStream. stage-connected.sh downloads one exact version of each and
+  # records it in vendor/collections/requirements.yml.
+  - name: ansible.posix
+    version: ">=1.6.0,<3.0.0"
+  - name: community.general
+    version: ">=10.0.0,<12.0.0"

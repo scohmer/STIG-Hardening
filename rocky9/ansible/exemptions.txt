@@ -1,0 +1,14 @@
+# STIG rules to SKIP during remediation, one Ansible tag per line.
+# Every SSG task is tagged with its rule id (e.g. service_usbguard_enabled) and its
+# STIG id (e.g. RHEL-09-291015), so either works. Text after the tag is a comment.
+# Each skip should have a matching POA&M / risk acceptance entry.
+#
+# Nothing is skipped by default. Candidates that often bite a first lab build
+# (rule names are GUESSES, check them in vendor/ssg-rocky9-stig.yml):
+#
+# usbguard_generate_policy      locks out USB keyboards on physical consoles if devices change
+# service_usbguard_enabled       same
+# sssd_enable_smartcards         only if you are not using CAC/PIV yet
+# enable_fips_mode               only for a non-FIPS test build
+# grub2_password                 if you set the GRUB password some other way
+# grub2_uefi_password            same, UEFI

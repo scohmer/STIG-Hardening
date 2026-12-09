@@ -1,0 +1,55 @@
+---
+- name: sshd STIG drop-in (UBTU-24-100820/100830/100840, 300022/300023/300031, 400030, 500050, 600000/600010)
+  ansible.builtin.template:
+    src: sshd_stig.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-stig.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: restart ssh
+
+- name: ssh client STIG drop-in (UBTU-24-100850/100860)
+  ansible.builtin.template:
+    src: ssh_client_stig.conf.j2
+    dest: /etc/ssh/ssh_config.d/00-stig.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Make sure sshd_config includes the drop-in directory
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: Include /etc/ssh/sshd_config.d/*.conf
+    insertbefore: BOF
+    firstmatch: true
+    regexp: '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf'
+  notify: restart ssh
+
+- name: Validate the resulting sshd configuration
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Show the effective sshd settings STIG checks look at
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    /usr/sbin/sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null |
+    grep -E '^(ciphers|macs|kexalgorithms|permitemptypasswords|x11forwarding|clientaliveinterval|clientalivecountmax|banner|usepam) '
+  args:
+    executable: /bin/bash
+  register: stig_sshd_effective
+  changed_when: false
+
+- name: Fail if another drop-in overrides the STIG crypto
+  ansible.builtin.assert:
+    that:
+      - ('ciphers ' ~ stig_sshd_ciphers) in stig_sshd_effective.stdout_lines
+      - ('macs ' ~ stig_sshd_macs) in stig_sshd_effective.stdout_lines
+      - ('kexalgorithms ' ~ stig_sshd_kex) in stig_sshd_effective.stdout_lines
+    fail_msg: "Effective sshd crypto differs from STIG values: {{ stig_sshd_effective.stdout_lines }}"
+    quiet: true
+
+- name: Enable and start ssh (UBTU-24-100810)
+  ansible.builtin.systemd_service:
+    name: ssh
+    enabled: true
+    state: started

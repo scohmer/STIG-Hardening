@@ -1,0 +1,99 @@
+---
+# Needs site PKI material, so it only runs with stig_smartcard_enable: true.
+# 26.04 note: sssd now runs as the "sssd" user (not root) and the implicit
+# "files" provider is gone, so sssd.conf must define a real domain.
+- name: Record smart card controls as open
+  ansible.builtin.set_fact:
+    stig_open_findings: >-
+      {{ stig_open_findings + ['Smart card/PIV/SSSD not configured (UBTU-24-100660, 400020, 400060, 400340-400380, 600060):'
+         ~ ' set stig_smartcard_enable and provide DoD CAs'] }}
+  when: not (stig_smartcard_enable | bool)
+
+- name: Smart card block
+  when: stig_smartcard_enable | bool
+  block:
+    - name: DoD CA bundle for pam_pkcs11 and system trust (UBTU-24-400375, 600060)
+      ansible.builtin.copy:
+        src: "{{ stig_dod_ca_bundle_src }}"
+        dest: "{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - /etc/ssl/certs/ca-certificates-dod.pem
+        - /etc/pam_pkcs11/cacerts/dod-ca-bundle.pem
+
+    - name: Rehash pam_pkcs11 CA directory
+      ansible.builtin.command: pkcs11_make_hash_link /etc/pam_pkcs11/cacerts
+      args:
+        chdir: /etc/pam_pkcs11/cacerts
+      changed_when: false
+
+    - name: pam_pkcs11.conf from example if missing (UBTU-24-100910)
+      ansible.builtin.shell: |
+        [ -f /etc/pam_pkcs11/pam_pkcs11.conf ] && exit 0
+        cp /usr/share/doc/libpam-pkcs11/examples/pam_pkcs11.conf.example* /etc/pam_pkcs11/pam_pkcs11.conf 2>/dev/null \
+          || zcat /usr/share/doc/libpam-pkcs11/examples/pam_pkcs11.conf.example.gz > /etc/pam_pkcs11/pam_pkcs11.conf
+        chmod 0644 /etc/pam_pkcs11/pam_pkcs11.conf
+        echo created
+      register: stig_pkcs11_conf
+      changed_when: "'created' in stig_pkcs11_conf.stdout"
+
+    - name: pam_pkcs11 module path, debug off, OCSP cert policy (UBTU-24-400060, 400380)
+      ansible.builtin.replace:
+        path: /etc/pam_pkcs11/pam_pkcs11.conf
+        regexp: "{{ item.re }}"
+        replace: "{{ item.to }}"
+      loop:
+        - {re: 'debug = true', to: 'debug = false'}
+        - {re: 'module = /usr/lib/opensc-pkcs11\.so', to: 'module = /usr/lib/{{ ansible_facts["architecture"] }}-linux-gnu/pkcs11/opensc-pkcs11.so'}
+        - {re: '(?m)^(\s*)cert_policy\s*=.*;', to: '\1cert_policy = ca,signature,ocsp_on,crl_auto;'}
+
+    - name: pam profile for smart card login (UBTU-24-400020)
+      ansible.builtin.copy:
+        dest: /usr/share/pam-configs/stig_pkcs11
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Name: STIG smart card login via pam_pkcs11 (stig_ubuntu2604)
+          Default: yes
+          Priority: 512
+          Auth-Type: Primary
+          Auth:
+          	[success=end default=ignore]	pam_pkcs11.so
+      register: stig_pkcs11_profile
+
+    - name: Enable the smart card profile
+      ansible.builtin.command: pam-auth-update --package --enable stig_pkcs11
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      when: stig_pkcs11_profile.changed
+
+    - name: sssd.conf (UBTU-24-400340, 400360, 400370)
+      ansible.builtin.copy:
+        dest: /etc/sssd/sssd.conf
+        owner: root
+        group: sssd
+        mode: "0640"
+        content: |
+          # Managed by Ansible (stig_ubuntu2604)
+          [sssd]
+          services = nss, pam
+
+          [pam]
+          pam_cert_auth = True
+          offline_credentials_expiration = 1
+
+          [certmap/default/dod]
+          matchrule = <ISSUER>.*DOD.*
+
+          {{ stig_sssd_domain_conf }}
+      when: stig_sssd_manage_conf | bool
+
+    - name: Enable sssd (UBTU-24-100660)
+      ansible.builtin.systemd_service:
+        name: sssd
+        enabled: true
+        state: started
+      when: stig_sssd_manage_conf | bool

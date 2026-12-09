@@ -1,0 +1,55 @@
+---
+- name: AIDE drop-in directory
+  ansible.builtin.file:
+    path: /etc/aide/aide.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Protect audit tools with AIDE (UBTU-24-909890)
+  ansible.builtin.copy:
+    dest: /etc/aide/aide.conf.d/99_stig_audit_tools
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      {% for t in stig_audit_tools %}
+      {{ t }} p+i+n+u+g+s+b+acl+xattrs+sha512
+      {% endfor %}
+
+- name: Mail AIDE reports even when nothing changed (UBTU-24-100130)
+  ansible.builtin.lineinfile:
+    path: /etc/default/aide
+    regexp: '^\s*#?\s*{{ item.key }}='
+    line: '{{ item.key }}={{ item.value }}'
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {key: SILENTREPORTS, value: "no"}
+    - {key: MAILTO, value: "{{ stig_aide_mailto }}"}
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Enable the daily AIDE check timer (UBTU-24-100120)
+  ansible.builtin.systemd_service:
+    name: dailyaidecheck.timer
+    enabled: true
+    state: started
+  failed_when: false
+
+- name: Check for an AIDE database
+  ansible.builtin.stat:
+    path: /var/lib/aide/aide.db
+  register: stig_aide_db
+
+- name: Build the AIDE database (UBTU-24-100110); several minutes
+  ansible.builtin.command: aideinit -y -f
+  async: 3600
+  poll: 30
+  when:
+    - stig_aide_init | bool
+    - not stig_aide_db.stat.exists

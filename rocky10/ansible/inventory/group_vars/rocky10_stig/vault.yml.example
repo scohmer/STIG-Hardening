@@ -1,0 +1,4 @@
+---
+# Copy to vault.yml and encrypt it:  ansible-vault encrypt vault.yml
+vault_become_password: "CHANGE_ME"      # ansible-svc password set by the kickstart
+vault_luks_passphrase: "CHANGE_ME"      # only needed when site_luks_tpm2_unlock: true

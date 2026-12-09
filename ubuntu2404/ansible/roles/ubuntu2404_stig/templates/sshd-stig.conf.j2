@@ -1,0 +1,28 @@
+# Managed by Ansible (ubuntu2404_stig). Loaded first (00-), so these values win:
+# sshd uses the first value it reads for each keyword.
+# UBTU-24-500050
+UsePAM yes
+# UBTU-24-400110
+PermitRootLogin no
+# UBTU-24-300031
+PermitEmptyPasswords no
+# UBTU-24-300031
+PermitUserEnvironment no
+# UBTU-24-400030
+PubkeyAuthentication yes
+# UBTU-24-300022
+X11Forwarding no
+# UBTU-24-300023
+X11UseLocalhost yes
+# UBTU-24-600010
+ClientAliveInterval {{ u24stig_ssh_client_alive_interval }}
+# UBTU-24-600000
+ClientAliveCountMax {{ u24stig_ssh_client_alive_count_max }}
+# UBTU-24-200640
+Banner /etc/issue.net
+# UBTU-24-100820
+Ciphers {{ u24stig_ssh_ciphers }}
+# UBTU-24-100830
+MACs {{ u24stig_ssh_macs }}
+# UBTU-24-100840 (verify list against the STIG text)
+KexAlgorithms {{ u24stig_ssh_kex }}

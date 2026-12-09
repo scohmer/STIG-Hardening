@@ -1,0 +1,75 @@
+---
+# Order matters: packages first, PAM before accounts, audit near the end
+# (audit rules may be made immutable), AIDE last so its database captures
+# the hardened state.
+- name: Preflight
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: Packages and package manager
+  ansible.builtin.import_tasks: packages.yml
+  tags: [packages]
+
+- name: sudo provider and policy
+  ansible.builtin.import_tasks: sudo.yml
+  tags: [sudo]
+
+- name: Banners
+  ansible.builtin.import_tasks: banner.yml
+  tags: [banner]
+
+- name: PAM and password policy
+  ansible.builtin.import_tasks: pam.yml
+  tags: [pam]
+
+- name: Accounts and login defaults
+  ansible.builtin.import_tasks: accounts.yml
+  tags: [accounts]
+
+- name: SSH
+  ansible.builtin.import_tasks: ssh.yml
+  tags: [ssh]
+
+- name: Kernel, sysctl, modules, boot
+  ansible.builtin.import_tasks: kernel.yml
+  tags: [kernel]
+
+- name: Time synchronisation
+  ansible.builtin.import_tasks: time.yml
+  tags: [time]
+
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml
+  tags: [firewall]
+
+- name: AppArmor
+  ansible.builtin.import_tasks: apparmor.yml
+  tags: [apparmor]
+
+- name: Logging and journal
+  ansible.builtin.import_tasks: logging.yml
+  tags: [logging]
+
+- name: File and directory permissions
+  ansible.builtin.import_tasks: permissions.yml
+  tags: [permissions]
+
+- name: Session lock and GUI
+  ansible.builtin.import_tasks: session.yml
+  tags: [session]
+
+- name: Smart card, PIV, SSSD
+  ansible.builtin.import_tasks: smartcard.yml
+  tags: [smartcard]
+
+- name: Audit
+  ansible.builtin.import_tasks: audit.yml
+  tags: [audit]
+
+- name: AIDE
+  ansible.builtin.import_tasks: aide.yml
+  tags: [aide]
+
+- name: Report open findings
+  ansible.builtin.import_tasks: report.yml
+  tags: [always]

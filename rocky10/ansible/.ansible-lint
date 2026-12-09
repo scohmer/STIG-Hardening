@@ -1,0 +1,5 @@
+# Both site roles share the site_ prefix on purpose so group_vars read cleanly.
+exclude_paths: [vendor/, collections/]
+offline: true
+skip_list:
+  - var-naming[no-role-prefix]

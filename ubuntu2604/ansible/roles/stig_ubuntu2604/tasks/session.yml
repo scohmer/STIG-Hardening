@@ -1,0 +1,82 @@
+---
+# vlock is installed in packages.yml (UBTU-24-101000).
+- name: dconf directories
+  ansible.builtin.file:
+    path: /etc/dconf/db/local.d/locks
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: stig_has_gui | bool
+
+- name: GNOME settings (UBTU-24-200020/200040/200041/200042/200043/200650/200660, 300025)
+  ansible.builtin.copy:
+    dest: /etc/dconf/db/local.d/00-stig
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (stig_ubuntu2604)
+      [org/gnome/desktop/session]
+      idle-delay=uint32 {{ stig_gui_idle_delay }}
+
+      [org/gnome/desktop/screensaver]
+      lock-enabled=true
+      lock-delay=uint32 {{ stig_gui_lock_delay }}
+      picture-uri=''
+
+      [org/gnome/desktop/media-handling]
+      automount=false
+      automount-open=false
+      autorun-never=true
+
+      [org/gnome/settings-daemon/peripherals/smartcard]
+      removal-action='lock-screen'
+
+      [org/gnome/settings-daemon/plugins/media-keys]
+      logout=['']
+
+      [org/gnome/login-screen]
+      banner-message-enable=true
+      banner-message-text='{{ lookup("ansible.builtin.file", "dod_banner.txt") | replace("\n", "\\n") | replace("'", "\\'") }}'
+  when: stig_has_gui | bool
+  notify: dconf update
+
+- name: Lock GNOME settings against user override
+  ansible.builtin.copy:
+    dest: /etc/dconf/db/local.d/locks/00-stig
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      /org/gnome/desktop/session/idle-delay
+      /org/gnome/desktop/screensaver/lock-enabled
+      /org/gnome/desktop/screensaver/lock-delay
+      /org/gnome/desktop/screensaver/picture-uri
+      /org/gnome/desktop/media-handling/automount
+      /org/gnome/desktop/media-handling/automount-open
+      /org/gnome/desktop/media-handling/autorun-never
+      /org/gnome/settings-daemon/peripherals/smartcard/removal-action
+      /org/gnome/settings-daemon/plugins/media-keys/logout
+      /org/gnome/login-screen/banner-message-enable
+      /org/gnome/login-screen/banner-message-text
+  when: stig_has_gui | bool
+  notify: dconf update
+
+# 26.04: ComplianceAsCode keeps login-screen settings in local.d too, but
+# make sure the gdm profile reads the local database.
+- name: dconf user and gdm profiles read the local database
+  ansible.builtin.copy:
+    dest: "/etc/dconf/profile/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      user-db:user
+      system-db:local
+      {% if item == 'gdm' %}system-db:gdm
+      file-db:/usr/share/gdm/greeter-dconf-defaults
+      {% endif %}
+  loop: [user, gdm]
+  when: stig_has_gui | bool
+  notify: dconf update
